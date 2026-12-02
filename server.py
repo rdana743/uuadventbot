@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Telegram Advent mini app and lightweight admin API (stdlib only)."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import threading
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, date, time as dtime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).parent
+DB_PATH = Path(os.environ.get("ADVENT_DB", ROOT / "advent.sqlite3"))
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+ADMIN_KEY = os.environ.get("ADVENT_ADMIN_KEY", "local-advent-admin")
+PORT = int(os.environ.get("PORT", "8000"))
+BASE_PATH = os.environ.get("APP_BASE_PATH", "").rstrip("/")
+APP_ENV = os.environ.get("APP_ENV", "development")
+DEMO_MODE = os.environ.get("DEMO_MODE", "0" if APP_ENV == "production" else "1") == "1"
+MOSCOW = ZoneInfo("Europe/Moscow")
+DB_LOCK = threading.RLock()
+
+if APP_ENV == "production" and ADMIN_KEY == "local-advent-admin":
+    raise RuntimeError("Set a strong ADVENT_ADMIN_KEY before starting in production.")
+
+SEED_GIFTS = [
+    ("Идея, с которой всё начинается", "Творческий старт", "Открой первое окошко и задай направление своему декабрю.", "Запиши идею, которую давно хочется воплотить. Не оценивай её — просто дай ей появиться.", "Мини-практика на 5 минут", "Начать задание", "", "✳"),
+    ("Собери свою карту вдохновения", "Дизайн", "Пять образов — и уже виден твой следующий маршрут.", "Найди пять изображений, цветов или слов, которые описывают то, что тебя вдохновляет.", "Шаблон moodboard", "Собрать moodboard", "", "▧"),
+    ("История в одном кадре", "Кино", "Посмотри вокруг как режиссёр и поймай момент.", "Сними кадр, который рассказывает маленькую историю без слов.", "Задание дня", "Открыть задание", "", "◉"),
+    ("Саундтрек твоего декабря", "Музыка", "Подбери три трека для нового этапа.", "Собери короткий саундтрек своего декабря и придумай ему название.", "Плейлист дня", "Слушать", "", "♫"),
+    ("Дай привычному новую роль", "Архитектура", "Один объект, три неожиданных применения.", "Выбери обычный предмет и придумай для него три новые функции.", "Практика наблюдения", "Придумать идеи", "", "⌂"),
+    ("Маленький подарок себе", "Забота о себе", "Сегодня можно ничего не доказывать. Только выбрать то, что радует.", "Выбери занятие, которое давно откладывал(а), и выдели на него 15 минут.", "Подарок от UU", "Забрать подарок", "", "✦"),
+    ("Придумай механику игры", "Геймдев", "Из простой идеи может вырасти целый мир.", "Придумай правило для игры, в которую можно сыграть с друзьями прямо сейчас.", "Игровая практика", "Начать", "", "⌘"),
+    ("Урок, который запомнят", "Образование", "Объясни то, что любишь, необычным способом.", "Научи кого-нибудь одному полезному навыку за одну минуту.", "Микро-урок", "Попробовать", "", "↗"),
+    ("Профессия из будущего", "Креативные индустрии", "Представь работу, которой пока нет.", "Придумай название и три задачи для профессии будущего.", "Карьерная практика", "Придумать профессию", "", "⌬"),
+    ("Твоя идея заслуживает места", "Специальный подарок", "Оставь место для следующего шага — он может быть ближе, чем кажется.", "Поделись идеей с человеком, который поможет ей вырасти.", "Подарок − 5 000 ₽", "Узнать о скидке", "", "★"),
+    ("Письмо себе в новый год", "Рефлексия", "Напиши себе пару строк из сегодняшнего дня.", "Закончи фразу: «В следующем году я хочу попробовать…»", "Письмо себе", "Сохранить письмо", "", "✉"),
+    ("Финальное окошко — твой маршрут", "Все школы", "Собери из открытий свой следующий шаг.", "Выбери одно направление, которое хочется исследовать дальше.", "Подарок от Universal University", "Посмотреть программы", "", "↗"),
+]
+
+def connect():
+    con = sqlite3.connect(DB_PATH, timeout=15)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+def init_db():
+    with DB_LOCK, connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS gifts (
+            day INTEGER PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', teaser TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL DEFAULT '', reward TEXT NOT NULL DEFAULT '', action_label TEXT NOT NULL DEFAULT '',
+            action_url TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '✳', active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id TEXT UNIQUE NOT NULL, first_name TEXT NOT NULL DEFAULT '',
+            username TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', started_on TEXT NOT NULL,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+            medium TEXT NOT NULL DEFAULT '', campaign TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '',
+            term TEXT NOT NULL DEFAULT '', start_param TEXT NOT NULL DEFAULT '', consent INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+            event TEXT NOT NULL, day INTEGER, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS claims (
+            user_id INTEGER NOT NULL REFERENCES users(id), day INTEGER NOT NULL REFERENCES gifts(day),
+            claimed_at TEXT NOT NULL, PRIMARY KEY(user_id, day)
+        );
+        CREATE TABLE IF NOT EXISTS campaigns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, audience TEXT NOT NULL,
+            status TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+        );
+        """)
+        defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
+        for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
+        for idx, row in enumerate(SEED_GIFTS, 1):
+            db.execute("INSERT OR IGNORE INTO gifts(day,title,category,teaser,body,reward,action_label,action_url,icon) VALUES(?,?,?,?,?,?,?,?,?)", (idx,*row))
+
+def now_msk(): return datetime.now(timezone.utc).astimezone(MOSCOW)
+def iso_now(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def settings(db): return {r["key"]:r["value"] for r in db.execute("SELECT key,value FROM settings")}
+def track(db, user_id, event, day=None, details=None):
+    db.execute("INSERT INTO events(user_id,event,day,details,created_at) VALUES(?,?,?,?,?)", (user_id,event,day,json.dumps(details or {},ensure_ascii=False),iso_now()))
+
+def parse_start_param(param):
+    values = {"source":"", "medium":"", "campaign":"", "content":"", "term":""}
+    if not param: return values
+    # Supports Telegram-safe payloads such as s-google_m-ads_c-winter, as well
+    # as descriptive pairs such as source-google_campaign-winter.
+    aliases = {"s":"source", "m":"medium", "c":"campaign", "ct":"content", "t":"term"}
+    for pair in param.split("_"):
+        if "-" in pair:
+            key, val = pair.split("-",1)
+            key = aliases.get(key, key.removeprefix("utm_"))
+            if key in values: values[key] = urllib.parse.unquote(val)
+    return values
+
+def validate_init_data(init_data):
+    if not BOT_TOKEN or not init_data: return None
+    params = dict(urllib.parse.parse_qsl(init_data, keep_blank_values=True))
+    received = params.pop("hash", "")
+    if not received: return None
+    check = "\n".join(f"{k}={v}" for k,v in sorted(params.items()))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, received): return None
+    try:
+        auth_date = int(params.get("auth_date", "0"))
+        if time.time() - auth_date > 86400: return None
+        user = json.loads(params.get("user", "{}"))
+        if not user.get("id"): return None
+        return user, params.get("start_param", "")
+    except Exception: return None
+
+def day_state(db, user_row):
+    cfg = settings(db); today = now_msk().date(); start = date.fromisoformat(cfg["campaign_start"])
+    user_start = date.fromisoformat(user_row["started_on"])
+    if today < start: available = 0
+    else: available = min(int(cfg["campaign_days"]), (today - max(start,user_start)).days + 1)
+    return available
+
+def create_or_touch_user(db, telegram_user, start_param):
+    cfg = settings(db); now = now_msk(); start = date.fromisoformat(cfg["campaign_start"])
+    first_date = max(now.date(), start).isoformat()
+    uid = str(telegram_user.get("id")); curr = db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone()
+    utm = parse_start_param(start_param)
+    if curr:
+        db.execute("UPDATE users SET first_name=?,username=?,language=?,last_seen=? WHERE id=?", (telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),iso_now(),curr["id"]))
+        track(db,curr["id"],"session_start")
+        return db.execute("SELECT * FROM users WHERE id=?",(curr["id"],)).fetchone(),False
+    db.execute("""INSERT INTO users(telegram_id,first_name,username,language,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (uid,telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),first_date,iso_now(),iso_now(),utm["source"],utm["medium"],utm["campaign"],utm["content"],utm["term"],start_param))
+    row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param}); track(db,row["id"],"calendar_view")
+    return row,True
+
+def rowdict(row): return dict(row) if row else None
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "AdventMiniApp/1.0"
+    def log_message(self, fmt, *args): print(f"[{self.log_date_time_string()}] {fmt % args}")
+    def json(self, data, status=200):
+        raw=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8"); self.send_header("Content-Length",str(len(raw))); self.send_header("Cache-Control","no-store"); self.send_header("Access-Control-Allow-Origin","*"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-Admin-Key, X-Telegram-Init-Data"); self.send_header("Access-Control-Allow-Methods","GET, POST, PUT, OPTIONS"); self.end_headers(); self.wfile.write(raw)
+    def body(self):
+        size=int(self.headers.get("Content-Length","0")); return json.loads(self.rfile.read(size) or b"{}")
+    def admin(self): return hmac.compare_digest(self.headers.get("X-Admin-Key",""),ADMIN_KEY)
+    def route_path(self):
+        path=urllib.parse.urlparse(self.path).path
+        if not BASE_PATH:return path
+        if path==BASE_PATH:return "/"
+        if path.startswith(BASE_PATH+"/"):return path[len(BASE_PATH):]
+        return ""
+    def user(self,db):
+        init=self.headers.get("X-Telegram-Init-Data","")
+        validated=validate_init_data(init)
+        if validated: return create_or_touch_user(db,*validated)[0]
+        if not BOT_TOKEN and DEMO_MODE:
+            return create_or_touch_user(db,{"id":900000001,"first_name":"Гость","username":"demo_user","language_code":"ru"},"demo")[0]
+        return None
+    def do_OPTIONS(self): self.json({"ok":True})
+    def do_GET(self):
+        path=self.route_path()
+        with DB_LOCK, connect() as db:
+            if path=="/api/health": return self.json({"ok":True,"telegram_configured":bool(BOT_TOKEN)})
+            if path=="/api/me":
+                user=self.user(db)
+                if not user: return self.json({"error":"Telegram auth required"},401)
+                cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts ORDER BY day").fetchall()
+                claims={x["day"] for x in db.execute("SELECT day FROM claims WHERE user_id=?",(user["id"],))}
+                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[{**dict(g),"unlocked":g["day"]<=available,"claimed":g["day"] in claims} for g in gifts]})
+            if path=="/api/admin/summary":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                events={r[0]:r[1] for r in db.execute("SELECT event,COUNT(*) FROM events GROUP BY event")}
+                funnel=[{"step":"Запустили бота","value":user_count},{"step":"Открыли календарь","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='calendar_view'").fetchone()[0]},{"step":"Открыли подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='gift_open'").fetchone()[0]},{"step":"Забрали подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM claims").fetchone()[0]}]
+                utms=[dict(r) for r in db.execute("SELECT COALESCE(NULLIF(source,''),'без метки') AS source,medium,campaign,content,term,COUNT(*) AS users FROM users GROUP BY source,medium,campaign,content,term ORDER BY users DESC LIMIT 30")]
+                daily=[dict(r) for r in db.execute("SELECT substr(first_seen,1,10) AS day,COUNT(*) AS users FROM users GROUP BY day ORDER BY day DESC LIMIT 14")]
+                giftstats=[dict(r) for r in db.execute("SELECT g.day,g.title,COUNT(DISTINCT CASE WHEN e.event='gift_open' THEN e.user_id END) AS opens,COUNT(DISTINCT c.user_id) AS claims FROM gifts g LEFT JOIN events e ON e.day=g.day LEFT JOIN claims c ON c.day=g.day GROUP BY g.day ORDER BY g.day")]
+                return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
+            if path=="/api/admin/users":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                rows=[dict(r) for r in db.execute("SELECT id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param FROM users ORDER BY id DESC LIMIT 1000")]
+                return self.json({"users":rows})
+            if path=="/api/admin/gifts":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                return self.json({"gifts":[dict(r) for r in db.execute("SELECT * FROM gifts ORDER BY day")],"settings":settings(db)})
+            return self.static(path)
+    def do_POST(self):
+        path=self.route_path(); data=self.body()
+        with DB_LOCK, connect() as db:
+            if path=="/api/event":
+                user=self.user(db)
+                if not user:return self.json({"error":"Telegram auth required"},401)
+                event=data.get("event",""); day=data.get("day")
+                if event not in ("calendar_view","gift_open","gift_claim","cta_click","task_complete","share_click"):return self.json({"error":"Invalid event"},400)
+                if day is not None:
+                    day=int(day)
+                    if day>day_state(db,user):return self.json({"error":"Gift is locked"},403)
+                if event=="gift_open":
+                    track(db,user["id"],event,day); db.execute("UPDATE users SET consent=MAX(consent,?) WHERE id=?",(int(bool(data.get("consent"))),user["id"]))
+                elif event=="gift_claim":
+                    if not db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(user["id"],day)).fetchone():db.execute("INSERT INTO claims VALUES(?,?,?)",(user["id"],day,iso_now()))
+                    track(db,user["id"],event,day)
+                else: track(db,user["id"],event,day,data.get("details"))
+                return self.json({"ok":True})
+            if path=="/api/admin/gifts":
+                if not self.admin():return self.json({"error":"Unauthorized"},401)
+                gift=data.get("gift",{}); day=int(gift.get("day",0))
+                if day<1:return self.json({"error":"Некорректный номер дня"},400)
+                fields=(gift.get("title",""),gift.get("category",""),gift.get("teaser",""),gift.get("body",""),gift.get("reward",""),gift.get("action_label",""),gift.get("action_url",""),gift.get("icon","✳"),int(bool(gift.get("active",True))),day)
+                db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
+                return self.json({"ok":True})
+            if path=="/api/admin/settings":
+                if not self.admin():return self.json({"error":"Unauthorized"},401)
+                for k,v in data.items():
+                    if k in ("campaign_start","campaign_days","brand","welcome_title","welcome_text"):
+                        if k=="campaign_start":date.fromisoformat(str(v))
+                        if k=="campaign_days" and not (1<=int(v)<=31):return self.json({"error":"Длительность должна быть от 1 до 31 дня"},400)
+                        db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
+                return self.json({"ok":True})
+            if path=="/api/admin/broadcast":
+                if not self.admin():return self.json({"error":"Unauthorized"},401)
+                title=str(data.get("title", "")).strip(); message=str(data.get("message", "")).strip(); audience=data.get("audience","all")
+                if not message:return self.json({"error":"Добавьте текст рассылки"},400)
+                if audience not in ("all","active","claimed","not_claimed"):return self.json({"error":"Неверный сегмент"},400)
+                query="SELECT DISTINCT u.telegram_id FROM users u"
+                if audience=="active":query+=" WHERE u.last_seen>=?"; params=((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)
+                elif audience=="claimed":query+=" JOIN claims c ON c.user_id=u.id"; params=()
+                elif audience=="not_claimed":query+=" WHERE NOT EXISTS (SELECT 1 FROM claims c WHERE c.user_id=u.id)"; params=()
+                else:params=()
+                recipients=[r[0] for r in db.execute(query,params)]
+                if not BOT_TOKEN:
+                    db.execute("INSERT INTO campaigns(title,body,audience,status,sent,failed,created_at) VALUES(?,?,?,'preview',0,0,?)",(title or "Без названия",message,audience,iso_now()))
+                    return self.json({"ok":True,"mode":"preview","recipients":len(recipients),"message":"Рассылка сохранена как черновик. Добавьте TELEGRAM_BOT_TOKEN для отправки."})
+                cur=db.execute("INSERT INTO campaigns(title,body,audience,status,created_at) VALUES(?,?,?,'sending',?)",(title or "Без названия",message,audience,iso_now())); campaign_id=cur.lastrowid
+                sent=failed=0
+                for telegram_id in recipients:
+                    payload=urllib.parse.urlencode({"chat_id":telegram_id,"text":message}).encode()
+                    req=urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",data=payload,method="POST")
+                    try:
+                        with urllib.request.urlopen(req,timeout=12) as response:
+                            result=json.loads(response.read()); sent+=1 if result.get("ok") else 0; failed+=0 if result.get("ok") else 1
+                    except Exception:failed+=1
+                    time.sleep(0.05)
+                db.execute("UPDATE campaigns SET status=?,sent=?,failed=? WHERE id=?",("sent" if not failed else "partial",sent,failed,campaign_id))
+                return self.json({"ok":True,"mode":"sent","recipients":len(recipients),"sent":sent,"failed":failed})
+        self.json({"error":"Not found"},404)
+    def do_PUT(self): self.do_POST()
+    def static(self,path):
+        name="index.html" if path=="/" else "admin.html" if path=="/admin" else path.lstrip("/")
+        static_root=(ROOT/"static").resolve(); target=(static_root/name).resolve()
+        try: target.relative_to(static_root)
+        except ValueError: return self.json({"error":"Not found"},404)
+        if not target.is_file():return self.json({"error":"Not found"},404)
+        ctype="text/html; charset=utf-8" if target.suffix==".html" else "text/css; charset=utf-8" if target.suffix==".css" else "application/javascript; charset=utf-8" if target.suffix==".js" else "application/octet-stream"
+        raw=target.read_bytes()
+        if target.suffix==".html":
+            base=(BASE_PATH or "")+"/"
+            raw=raw.replace(b"<head>",f'<head><base href="{base}">'.encode("utf-8"),1)
+        self.send_response(200);self.send_header("Content-Type",ctype);self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
+
+if __name__=="__main__":
+    init_db(); print(f"Advent mini app on http://localhost:{PORT} | admin key: {ADMIN_KEY if ADMIN_KEY=='local-advent-admin' else '[configured]'}")
+    ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()

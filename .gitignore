@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+advent.sqlite3
+advent.sqlite3-shm
+advent.sqlite3-wal
+.env

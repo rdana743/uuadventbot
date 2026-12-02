@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f3f0e9" />
+  <title>Твой адвент · Universal University</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main id="miniapp" class="screen">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Universal University"><span class="brand-mark"><i></i><i></i></span><span>UNIVERSAL<br>UNIVERSITY</span></a>
+      <button class="icon-button" id="sound-toggle" aria-label="Звук выключен">♫</button>
+    </header>
+    <section class="hero" id="home">
+      <div class="eyebrow"><span class="dot"></span><span id="campaign-caption">НОВОГОДНИЙ СПЕЦПРОЕКТ · С 15 ДЕКАБРЯ</span></div>
+      <h1 id="welcome-title">Твой декабрь,<br><em>чтобы</em> создавать<br>новое</h1>
+      <div class="hero-bottom">
+        <p id="welcome-text">Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут.</p>
+        <div class="calendar-art" aria-label="Адвент календарь"><div class="hanger"></div><span class="art-label">UU CREATIVE<br>ADVENT</span><strong>12</strong><span class="art-caption">ДНЕЙ ДЛЯ НОВОЙ ИДЕИ</span><span class="art-stamp">NEW<br>YEAR</span><span class="sparkle">✳</span></div>
+      </div>
+    </section>
+    <section class="calendar-section" id="calendar">
+      <div class="section-overline">ТВОЙ АДВЕНТ</div>
+      <div class="calendar-heading"><div><h2>Открой своё<br><em>окошко</em></h2><p id="calendar-subtitle">Каждый день — новый повод создать что-то своё.</p></div><div class="counter"><b id="progress-count">0/12</b><span>ДНЕЙ</span></div></div>
+      <div class="progress-track"><span id="progress-bar"></span></div>
+      <div id="status-note" class="status-note"><span class="status-icon">✳</span><span id="status-text">Календарь скоро откроется</span></div>
+      <div id="door-grid" class="door-grid" aria-live="polite"></div>
+      <div class="legend"><span><i class="legend-open"></i> ОТКРЫТО</span><span><i class="legend-today"></i> ДОСТУПНО СЕГОДНЯ</span><span><i class="legend-locked">⌑</i> СКОРО</span></div>
+    </section>
+    <section class="manifesto"><div class="manifesto-stamp">THE GIFT<br>IS AN IDEA</div><div><span class="section-overline">МАЛЕНЬКИЕ ШАГИ · БОЛЬШИЕ ИДЕИ</span><h2>Создавай<br><em>своё</em></h2><p>Короткие задания помогут посмотреть на привычное по-новому. А каждый подарок станет маленьким шагом к тому, чем хочется заниматься дальше.</p></div><span class="manifesto-star">✳</span></section>
+    <section class="about"><span class="section-overline">КАК ЭТО РАБОТАЕТ</span><div class="steps"><article><b>01</b><h3>Открывай</h3><p>Каждый день появляется новое окошко.</p></article><article><b>02</b><h3>Пробуй</h3><p>Внутри — творческое задание или подарок.</p></article><article><b>03</b><h3>Собирай</h3><p>Возвращайся за своей следующей идеей.</p></article></div></section>
+    <footer><span class="brand-mark"><i></i><i></i></span><span>UNIVERSAL UNIVERSITY</span><a href="#home">НАВЕРХ ↑</a></footer>
+  </main>
+  <div id="gift-modal" class="modal" aria-hidden="true"><div class="modal-backdrop" data-close></div><article class="gift-card"><button class="modal-close" data-close aria-label="Закрыть">×</button><div class="gift-card-top"><span id="modal-day">ОКОШКО 01</span><span id="modal-category">ТВОРЧЕСКИЙ СТАРТ</span></div><div class="gift-icon" id="modal-icon">✳</div><h2 id="modal-title"></h2><p id="modal-teaser" class="modal-teaser"></p><div class="gift-divider"></div><div class="gift-label">ТВОЁ ЗАДАНИЕ</div><p id="modal-body" class="modal-body"></p><div id="reward-wrap" class="reward-wrap"><span>ТВОЙ ПОДАРОК</span><b id="modal-reward"></b></div><button id="gift-action" class="primary-button">Забрать подарок ↗</button><p id="claim-note" class="claim-note"></p></article></div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
