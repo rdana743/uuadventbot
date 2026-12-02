@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sqlite3
 import threading
 import time
@@ -25,6 +26,8 @@ BASE_PATH = os.environ.get("APP_BASE_PATH", "").rstrip("/")
 APP_ENV = os.environ.get("APP_ENV", "development")
 DEMO_MODE = os.environ.get("DEMO_MODE", "0" if APP_ENV == "production" else "1") == "1"
 MOSCOW = ZoneInfo("Europe/Moscow")
+WEBHOOK_SECRET = os.environ.get("ADVENT_WEBHOOK_SECRET", "")
+APP_URL = "https://huma.marketing/advent/"
 DB_LOCK = threading.RLock()
 
 if APP_ENV == "production" and ADMIN_KEY == "local-advent-admin":
@@ -80,6 +83,7 @@ def init_db():
             status TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
         );
         """)
+        db.execute("CREATE TABLE IF NOT EXISTS telegram_updates (id INTEGER PRIMARY KEY)")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -115,7 +119,7 @@ def validate_init_data(init_data):
     if not hmac.compare_digest(expected, received): return None
     try:
         auth_date = int(params.get("auth_date", "0"))
-        if time.time() - auth_date > 86400: return None
+        if not -60 <= time.time() - auth_date <= 86400: return None
         user = json.loads(params.get("user", "{}"))
         if not user.get("id"): return None
         return user, params.get("start_param", "")
@@ -135,11 +139,11 @@ def create_or_touch_user(db, telegram_user, start_param):
     utm = parse_start_param(start_param)
     if curr:
         db.execute("UPDATE users SET first_name=?,username=?,language=?,last_seen=? WHERE id=?", (telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),iso_now(),curr["id"]))
-        track(db,curr["id"],"session_start")
+
         return db.execute("SELECT * FROM users WHERE id=?",(curr["id"],)).fetchone(),False
     db.execute("""INSERT INTO users(telegram_id,first_name,username,language,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (uid,telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),first_date,iso_now(),iso_now(),utm["source"],utm["medium"],utm["campaign"],utm["content"],utm["term"],start_param))
-    row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param}); track(db,row["id"],"calendar_view")
+    row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param})
     return row,True
 
 def rowdict(row): return dict(row) if row else None
@@ -173,9 +177,10 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/me":
                 user=self.user(db)
                 if not user: return self.json({"error":"Telegram auth required"},401)
-                cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts ORDER BY day").fetchall()
+                track(db,user["id"],"calendar_view")
+                cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts WHERE active=1 AND day<=? ORDER BY day",(int(cfg["campaign_days"]),)).fetchall()
                 claims={x["day"] for x in db.execute("SELECT day FROM claims WHERE user_id=?",(user["id"],))}
-                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[{**dict(g),"unlocked":g["day"]<=available,"claimed":g["day"] in claims} for g in gifts]})
+                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[{**(dict(g) if g["day"]<=available else {k:g[k] for k in ("day","title","icon","active")}),"unlocked":g["day"]<=available,"claimed":g["day"] in claims} for g in gifts]})
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -194,13 +199,32 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"gifts":[dict(r) for r in db.execute("SELECT * FROM gifts ORDER BY day")],"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
-        path=self.route_path(); data=self.body()
+        path=self.route_path()
+        if path=="/telegram":
+            supplied=self.headers.get("X-Telegram-Bot-Api-Secret-Token","")
+            if not WEBHOOK_SECRET or not secrets.compare_digest(supplied.encode(),WEBHOOK_SECRET.encode()):
+                return self.json({"error":"Forbidden"},403)
+            update=self.body()
+            msg=update.get("message",{})
+            chat=msg.get("chat",{})
+            words=msg.get("text","").split(maxsplit=1)
+            if chat.get("type")!="private" or not words or words[0].split("@")[0]!="/start":
+                return self.json({"ok":True})
+            with DB_LOCK, connect() as db:
+                if not db.execute("INSERT OR IGNORE INTO telegram_updates VALUES(?)",(update["update_id"],)).rowcount:
+                    return self.json({"ok":True})
+                create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
+            button={"text":"Открыть адвент","web_app":{"url":APP_URL}}
+            return self.json({"method":"sendMessage","chat_id":chat["id"],"text":"Добро пожаловать в адвент Universal University! Открывай творческие задания и собирай подарки.","reply_markup":{"inline_keyboard":[[button]]}})
+        data=self.body()
         with DB_LOCK, connect() as db:
             if path=="/api/event":
                 user=self.user(db)
                 if not user:return self.json({"error":"Telegram auth required"},401)
                 event=data.get("event",""); day=data.get("day")
                 if event not in ("calendar_view","gift_open","gift_claim","cta_click","task_complete","share_click"):return self.json({"error":"Invalid event"},400)
+                if event in ("gift_open","gift_claim","cta_click") and (type(day) is not int or day<1 or not db.execute("SELECT 1 FROM gifts WHERE day=? AND active=1",(day,)).fetchone()):
+                    return self.json({"error":"Gift unavailable"},400)
                 if day is not None:
                     day=int(day)
                     if day>day_state(db,user):return self.json({"error":"Gift is locked"},403)
@@ -270,4 +294,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     init_db(); print(f"Advent mini app on http://localhost:{PORT} | admin key: {ADMIN_KEY if ADMIN_KEY=='local-advent-admin' else '[configured]'}")
-    ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1",PORT),Handler).serve_forever()

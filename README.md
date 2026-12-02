@@ -10,7 +10,7 @@ python3 server.py
 
 ## Развёртывание на huma.marketing
 
-В `deploy/` лежат systemd unit приложения, фрагмент конфигурации nginx и скрипт обновления из `main`. API размещается на сервере HUMA; mini-app публикуется отдельно на Cloudflare Pages. Панель аналитики доступна по адресу `https://huma.marketing/admin/advent/`.
+В `deploy/` лежат systemd unit приложения, фрагмент конфигурации nginx и скрипт обновления из `main`. API размещается на сервере HUMA; mini-app открывается внутри Telegram с того же сервера. Панель аналитики доступна по адресу `https://huma.marketing/admin/advent/`.
 
 Однократная настройка сервера от `root`:
 
@@ -29,6 +29,7 @@ install -o root -g root -m 644 /opt/uuadventbot/deploy/uuadventbot.service /etc/
 ```env
 TELEGRAM_BOT_TOKEN=новый_токен_от_BotFather
 ADVENT_ADMIN_KEY=уникальный_длинный_пароль
+ADVENT_WEBHOOK_SECRET=случайный_секрет_для_setWebhook
 ```
 
 Подключите содержимое `deploy/nginx-location.conf` внутрь HTTPS-блока `server` для `huma.marketing` в `/etc/nginx/sites-available/humo_landing`, затем выполните `nginx -t && systemctl reload nginx`. Для запуска и последующих обновлений:
@@ -40,10 +41,6 @@ systemctl enable --now uuadventbot
 ```
 
 Скрипт обновления проверяет, что рабочее дерево не содержит ручных изменений, делает fast-forward до `origin/main`, перезапускает только `uuadventbot` и проверяет локальный health endpoint.
-
-### Cloudflare Pages
-
-В Cloudflare подключите GitHub-репозиторий `rdana743/uuadventbot` к Pages. Установите production branch `main`, оставьте build command пустой и задайте output directory `static`. Это публикует только файлы mini-app; API остаётся на `https://huma.marketing/advent/`. После подключения Git-интеграции push в `main` будет создавать новую production deployment и preview deployments для других веток. В Telegram Web App задайте опубликованный Cloudflare Pages URL.
 
 Секреты не храните в Git, `.env.example`, командной истории или переписке. Если старый токен уже публиковался в чате, сначала отзовите его в BotFather.
 
@@ -57,13 +54,13 @@ export ADVENT_ADMIN_KEY="длинный-случайный-ключ"
 export APP_ENV="production"
 export DEMO_MODE="0"
 export PORT="8000"
-export APP_BASE_PATH="/bot"
+export APP_BASE_PATH="/advent"
 python3 server.py
 ```
 
-Сервер должен быть доступен Telegram по HTTPS. При размещении на `huma.marketing` настройте reverse proxy так, чтобы он сохранял префикс `/bot`; mini-app откроется по `https://huma.marketing/bot/`, админка — по `https://huma.marketing/bot/admin`. Для новой вкладки CRM добавьте ссылку на второй адрес с открытием в отдельной вкладке. Интерфейс админки сделан в стилистике HUMA CRM; исходников самого сайта HUMA в этом репозитории нет, поэтому его меню этим коммитом не меняется.
+Сервер должен быть доступен Telegram по HTTPS. При размещении на `huma.marketing` настройте reverse proxy так, чтобы он сохранял префикс `/advent`; mini-app откроется по `https://huma.marketing/advent/`, админка — по `https://huma.marketing/admin/advent`. Для новой вкладки CRM добавьте ссылку на второй адрес с открытием в отдельной вкладке. Интерфейс админки сделан в стилистике HUMA CRM; исходников самого сайта HUMA в этом репозитории нет, поэтому его меню этим коммитом не меняется.
 
-Mini-app сам читает `Telegram.WebApp.initData`; сервер проверяет его подпись токеном бота и использует Telegram ID для связывания прогресса. Не передавайте `initDataUnsafe` как доказательство авторизации. На сервере задайте `APP_BASE_PATH=/bot` (или другой путь, который будет проксироваться без удаления префикса).
+Mini-app сам читает `Telegram.WebApp.initData`; сервер проверяет его подпись токеном бота и использует Telegram ID для связывания прогресса. Не передавайте `initDataUnsafe` как доказательство авторизации. На сервере задайте `APP_BASE_PATH=/advent` (или другой путь, который будет проксироваться без удаления префикса).
 
 ## Подключение к Telegram-боту
 
@@ -92,3 +89,5 @@ Mini-app сам читает `Telegram.WebApp.initData`; сервер прове
 ## События аналитики
 
 `bot_entry`, `session_start`, `calendar_view`, `gift_open`, `gift_claim`, `cta_click`. Одна запись пользователя привязана к Telegram ID. Для повседневной эксплуатации поставьте перед сервером HTTPS reverse proxy и делайте резервные копии файла `advent.sqlite3`.
+
+Telegram отправляет /start на /advent/telegram. Зарегистрируйте через setWebhook этот HTTPS URL и secret_token из ADVENT_WEBHOOK_SECRET. Параметр старта и Telegram ID сохраняются в SQLite. Кнопка меню ведёт на /advent/.

@@ -1,7 +1,7 @@
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); tg.setHeaderColor?.('#f3f0e9'); tg.setBackgroundColor?.('#f3f0e9'); }
 const $ = s => document.querySelector(s);
-const apiBase = document.querySelector('meta[name="advent-api-base"]')?.content || document.baseURI;
+const apiBase = document.baseURI;
 let state, selected;
 const api = async (path, body) => {
   const r = await fetch(new URL(path.replace(/^\//,''),apiBase), {method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
@@ -16,7 +16,7 @@ function render(){if(!state)return;const {settings,gifts,available_days:availabl
  $('#welcome-text').textContent=settings.welcome_text;
  const campaignDate=new Date(settings.campaign_start+'T12:00:00+03:00');$('#campaign-caption').textContent=`НОВОГОДНИЙ СПЕЦПРОЕКТ · С ${campaignDate.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})}`;$('.calendar-art strong').textContent=total;
  $('#progress-count').textContent=`${available}/${total}`;$('#progress-bar').style.width=`${Math.min(100,available/total*100)}%`;
- const today=new Date(new Date().toLocaleString('en-US',{timeZone:'Europe/Moscow'})), start=new Date(settings.campaign_start+'T00:00:00+03:00');
+ const today=new Date(), start=new Date(settings.campaign_start+'T00:00:00+03:00');
  if(today<start){const n=Math.ceil((start-today)/86400000);$('#status-text').textContent=`До первого окошка — ${n} ${n===1?'день':n<5?'дня':'дней'}. Встречаемся ${dateLabel(settings.campaign_start)}.`}
  else if(available>=total)$('#status-text').textContent='Ты открыл(а) все окошки. Пусть идеи продолжаются!';
  else $('#status-text').textContent=`День ${available} из ${total} уже доступен. Следующее окошко откроется в 00:00 по Москве.`;
@@ -29,5 +29,16 @@ async function openGift(day){selected=state.gifts.find(g=>g.day===day);if(!selec
 function closeGift(){$('#gift-modal').classList.remove('visible');$('#gift-modal').setAttribute('aria-hidden','true')}
 document.querySelectorAll('[data-close]').forEach(e=>e.onclick=closeGift);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGift()});
 $('#gift-action').onclick=async()=>{if(!selected||selected.claimed)return;let b=$('#gift-action');b.disabled=true;try{await api('/api/event',{event:'gift_claim',day:selected.day});await api('/api/event',{event:'cta_click',day:selected.day});selected.claimed=true;state.gifts.find(x=>x.day===selected.day).claimed=true;$('#claim-note').textContent='Подарок сохранён в твоём адвенте ✳';b.textContent='Подарок забран ✓';toast('Готово! Этот подарок теперь твой.');tg?.HapticFeedback?.notificationOccurred('success');render();if(selected.action_url)setTimeout(()=>tg?.openLink?tg.openLink(selected.action_url):window.open(selected.action_url,'_blank','noopener'),500)}catch(e){b.disabled=false;toast(e.message)}};
-$('#sound-toggle').onclick=()=>toast('Здесь тихо и уютно ✳');
-api('/api/me').then(d=>{state=d;render()}).catch(e=>{$('#status-text').textContent=e.message});
+$('#calendar-jump').onclick=()=>$('#calendar').scrollIntoView({behavior:'smooth'});
+async function refresh(){
+  try {state=await api('/api/me');render()}
+  catch {$('#status-text').textContent='Для персонального календаря открой приложение в Telegram.'}
+}
+refresh();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+function scheduleMidnight(){
+  const moscow=new Date(Date.now()+3*3600000);
+  const next=Date.UTC(moscow.getUTCFullYear(),moscow.getUTCMonth(),moscow.getUTCDate()+1)-3*3600000;
+  setTimeout(()=>{refresh();scheduleMidnight()},Math.max(100,next-Date.now()+100));
+}
+scheduleMidnight();
