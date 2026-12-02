@@ -25,3 +25,34 @@ $('#settings-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,
 $('#mailing-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={title:f.elements.title.value,message:f.elements.message.value,audience:f.elements.audience.value};if(!confirm('Подтвердите отправку рассылки выбранному сегменту. Если токен бота настроен, сообщения будут отправлены в Telegram.'))return;let b=$('#send-mailing');b.disabled=true;try{let d=await api('/api/admin/broadcast','POST',o);toast(d.mode==='preview'?d.message:`Отправлено: ${d.sent}, ошибок: ${d.failed}`);summary=await api('/api/admin/summary');renderSummary();}catch(err){toast(err.message)}finally{b.disabled=false}};
 function escape(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 if(key){$('#admin-key').value=key;api('/api/admin/summary').then(showPanel).catch(()=>localStorage.removeItem('advent-admin-key'))}
+
+const flowForm = $('#flow-form');
+let flowReady = false;
+function appendStep(step = {text:'', button:''}) {
+  const box = document.createElement('fieldset');
+  box.innerHTML = '<label>Сообщение<textarea required maxlength="4000" rows="5"></textarea></label><label>Текст кнопки<input required maxlength="64"></label><button type="button">Удалить шаг</button>';
+  box.querySelector('textarea').value = step.text;
+  box.querySelector('input').value = step.button;
+  box.querySelector('button').onclick = () => box.remove();
+  $('#flow-steps').append(box);
+}
+async function loadFlow() {
+  if (flowReady) return;
+  try {
+    const {steps} = await api('/api/admin/flow');
+    $('#flow-steps').replaceChildren();
+    steps.forEach(appendStep);
+    flowReady = true;
+  } catch (error) { toast(error.message); }
+}
+document.querySelector('[data-tab="flow"]').addEventListener('click',loadFlow);
+$('#flow-add').onclick = () => { if(flowReady && flowForm.querySelectorAll('fieldset').length < 12) appendStep(); };
+flowForm.onsubmit = async event => {
+  event.preventDefault();
+  if (!flowReady) return;
+  const steps = Array.from(flowForm.querySelectorAll('fieldset'), box => ({
+    text: box.querySelector('textarea').value.trim(), button: box.querySelector('input').value.trim()
+  }));
+  try { await api('/api/admin/flow','POST',{steps}); toast('Сценарий сохранён'); }
+  catch (error) { toast(error.message); }
+};

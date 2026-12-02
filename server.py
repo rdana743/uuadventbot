@@ -54,6 +54,19 @@ def connect():
     con.execute("PRAGMA foreign_keys=ON")
     return con
 
+DEFAULT_FLOW = [{"text": "Привет! Это творческий адвент Universal University. За каждым окошком — небольшое задание или подарок.\n\nНачинаем 15 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nЗагляни в свой календарь ↓", "button": "Открыть мой адвент"}]
+
+def read_flow(db):
+    row = db.execute("SELECT steps FROM bot_flow WHERE id=1").fetchone()
+    return json.loads(row[0]) if row else DEFAULT_FLOW
+
+def valid_flow(steps):
+    return isinstance(steps,list) and 1 <= len(steps) <= 12 and all(
+        isinstance(step,dict) and set(step)=={"text","button"} and
+        all(isinstance(step[k],str) and step[k].strip() and len(step[k])<=limit
+            for k,limit in (("text",4000),("button",64))) and
+        not step["button"].startswith("/") for step in steps)
+
 def init_db():
     with DB_LOCK, connect() as db:
         db.executescript("""
@@ -84,6 +97,8 @@ def init_db():
         );
         """)
         db.execute("CREATE TABLE IF NOT EXISTS telegram_updates (id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE IF NOT EXISTS bot_flow(id INTEGER PRIMARY KEY, steps TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS bot_dialog(chat INTEGER PRIMARY KEY, steps TEXT NOT NULL, pos INTEGER NOT NULL)")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -181,6 +196,9 @@ class Handler(BaseHTTPRequestHandler):
                 cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts WHERE active=1 AND day<=? ORDER BY day",(int(cfg["campaign_days"]),)).fetchall()
                 claims={x["day"] for x in db.execute("SELECT day FROM claims WHERE user_id=?",(user["id"],))}
                 return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[{**(dict(g) if g["day"]<=available else {k:g[k] for k in ("day","title","icon","active")}),"unlocked":g["day"]<=available,"claimed":g["day"] in claims} for g in gifts]})
+            if path=="/api/admin/flow":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                return self.json({"steps":read_flow(db)})
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -208,14 +226,32 @@ class Handler(BaseHTTPRequestHandler):
             msg=update.get("message",{})
             chat=msg.get("chat",{})
             words=msg.get("text","").split(maxsplit=1)
-            if chat.get("type")!="private" or not words or words[0].split("@")[0]!="/start":
+            if chat.get("type")!="private" or not words:
                 return self.json({"ok":True})
             with DB_LOCK, connect() as db:
                 if not db.execute("INSERT OR IGNORE INTO telegram_updates VALUES(?)",(update["update_id"],)).rowcount:
                     return self.json({"ok":True})
-                create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
-            button={"text":"Открыть адвент","web_app":{"url":APP_URL}}
-            return self.json({"method":"sendMessage","chat_id":chat["id"],"text":"Добро пожаловать в адвент Universal University! Открывай творческие задания и собирай подарки.","reply_markup":{"inline_keyboard":[[button]]}})
+                if words[0].split("@")[0]=="/start":
+                    create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
+                    steps, pos = read_flow(db), 0
+                else:
+                    dialog=db.execute("SELECT steps,pos FROM bot_dialog WHERE chat=?",(chat["id"],)).fetchone()
+                    if not dialog:
+                        return self.json({"ok":True})
+                    steps, pos = json.loads(dialog["steps"]), dialog["pos"]
+                    if msg.get("text") != steps[pos]["button"]:
+                        return self.json({"ok":True})
+                    pos += 1
+                step=steps[pos]
+                button={"text":step["button"]}
+                if pos==len(steps)-1:
+                    db.execute("DELETE FROM bot_dialog WHERE chat=?",(chat["id"],))
+                    button["web_app"]={"url":APP_URL}
+                    markup={"inline_keyboard":[[button]]}
+                else:
+                    db.execute("INSERT OR REPLACE INTO bot_dialog VALUES(?,?,?)",(chat["id"],json.dumps(steps),pos))
+                    markup={"keyboard":[[button]],"resize_keyboard":True,"one_time_keyboard":True}
+            return self.json({"method":"sendMessage","chat_id":chat["id"],"text":step["text"],"reply_markup":markup})
         data=self.body()
         with DB_LOCK, connect() as db:
             if path=="/api/event":
@@ -242,6 +278,12 @@ class Handler(BaseHTTPRequestHandler):
                 fields=(gift.get("title",""),gift.get("category",""),gift.get("teaser",""),gift.get("body",""),gift.get("reward",""),gift.get("action_label",""),gift.get("action_url",""),gift.get("icon","✳"),int(bool(gift.get("active",True))),day)
                 db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
+                return self.json({"ok":True})
+            if path=="/api/admin/flow":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                steps=data.get("steps")
+                if not valid_flow(steps): return self.json({"error":"Нужно от 1 до 12 шагов с текстом и кнопкой. Название кнопки не может начинаться с /."},400)
+                db.execute("INSERT OR REPLACE INTO bot_flow VALUES(1,?)",(json.dumps(steps,ensure_ascii=False),))
                 return self.json({"ok":True})
             if path=="/api/admin/settings":
                 if not self.admin():return self.json({"error":"Unauthorized"},401)
