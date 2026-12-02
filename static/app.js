@@ -1,9 +1,10 @@
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); tg.setHeaderColor?.('#f3f0e9'); tg.setBackgroundColor?.('#f3f0e9'); }
 const $ = s => document.querySelector(s);
+const apiBase = document.querySelector('meta[name="advent-api-base"]')?.content || document.baseURI;
 let state, selected;
 const api = async (path, body) => {
-  const r = await fetch(new URL(path.replace(/^\//,''),document.baseURI), {method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
+  const r = await fetch(new URL(path.replace(/^\//,''),apiBase), {method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
   const d=await r.json(); if(!r.ok) throw Error(d.error||'Ошибка запроса'); return d;
 };
 const toast = msg => {const e=$('#toast');e.textContent=msg;e.classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>e.classList.remove('show'),2500)};

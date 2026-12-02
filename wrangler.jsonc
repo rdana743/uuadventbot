@@ -1,0 +1,6 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "uuadventbot",
+  "compatibility_date": "2026-12-02",
+  "pages_build_output_dir": "./static"
+}

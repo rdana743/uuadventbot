@@ -10,7 +10,7 @@ python3 server.py
 
 ## Развёртывание на huma.marketing
 
-В `deploy/` лежат systemd unit приложения, фрагмент конфигурации nginx и скрипт обновления из `main`. Приложение рассчитано на отдельный адрес `https://huma.marketing/advent/`; основной сайт и процессы других ботов не меняются.
+В `deploy/` лежат systemd unit приложения, фрагмент конфигурации nginx и скрипт обновления из `main`. API размещается на сервере HUMA; mini-app публикуется отдельно на Cloudflare Pages. Панель аналитики доступна по адресу `https://huma.marketing/admin/advent/`.
 
 Однократная настройка сервера от `root`:
 
@@ -39,7 +39,11 @@ systemctl enable --now uuadventbot
 /usr/local/bin/deploy-uuadventbot
 ```
 
-Скрипт обновления проверяет, что рабочее дерево не содержит ручных изменений, делает fast-forward до `origin/main`, перезапускает только `uuadventbot` и проверяет локальный health endpoint. Путь админки: `https://huma.marketing/advent/admin`.
+Скрипт обновления проверяет, что рабочее дерево не содержит ручных изменений, делает fast-forward до `origin/main`, перезапускает только `uuadventbot` и проверяет локальный health endpoint.
+
+### Cloudflare Pages
+
+В Cloudflare подключите GitHub-репозиторий `rdana743/uuadventbot` к Pages. Установите production branch `main`, оставьте build command пустой и задайте output directory `static`. Это публикует только файлы mini-app; API остаётся на `https://huma.marketing/advent/`. После подключения Git-интеграции push в `main` будет создавать новую production deployment и preview deployments для других веток. В Telegram Web App задайте опубликованный Cloudflare Pages URL.
 
 Секреты не храните в Git, `.env.example`, командной истории или переписке. Если старый токен уже публиковался в чате, сначала отзовите его в BotFather.
 
