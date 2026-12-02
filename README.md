@@ -8,6 +8,41 @@
 python3 server.py
 ```
 
+## Развёртывание на huma.marketing
+
+В `deploy/` лежат systemd unit приложения, фрагмент конфигурации nginx и скрипт обновления из `main`. Приложение рассчитано на отдельный адрес `https://huma.marketing/advent/`; основной сайт и процессы других ботов не меняются.
+
+Однократная настройка сервера от `root`:
+
+```bash
+apt-get update && apt-get install -y git python3
+useradd --system --no-create-home --shell /usr/sbin/nologin uuadventbot || true
+install -d -o root -g root -m 755 /opt/uuadventbot
+install -d -o uuadventbot -g uuadventbot -m 750 /var/lib/uuadventbot
+git clone https://github.com/rdana743/uuadventbot.git /opt/uuadventbot
+install -o root -g root -m 755 /opt/uuadventbot/deploy/deploy-uuadventbot /usr/local/bin/deploy-uuadventbot
+install -o root -g root -m 644 /opt/uuadventbot/deploy/uuadventbot.service /etc/systemd/system/uuadventbot.service
+```
+
+Создайте `/etc/uuadventbot/uuadventbot.env` с правами `600` и владельцем `root`. Задайте в нём **новый** токен BotFather и уникальный длинный пароль админки:
+
+```env
+TELEGRAM_BOT_TOKEN=новый_токен_от_BotFather
+ADVENT_ADMIN_KEY=уникальный_длинный_пароль
+```
+
+Подключите содержимое `deploy/nginx-location.conf` внутрь HTTPS-блока `server` для `huma.marketing` в `/etc/nginx/sites-available/humo_landing`, затем выполните `nginx -t && systemctl reload nginx`. Для запуска и последующих обновлений:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now uuadventbot
+/usr/local/bin/deploy-uuadventbot
+```
+
+Скрипт обновления проверяет, что рабочее дерево не содержит ручных изменений, делает fast-forward до `origin/main`, перезапускает только `uuadventbot` и проверяет локальный health endpoint. Путь админки: `https://huma.marketing/advent/admin`.
+
+Секреты не храните в Git, `.env.example`, командной истории или переписке. Если старый токен уже публиковался в чате, сначала отзовите его в BotFather.
+
 Откройте `http://localhost:8000/` для mini-app и `http://localhost:8000/admin` для панели. Локальный ключ администратора по умолчанию — `local-advent-admin`.
 
 Перед публикацией задайте переменные окружения:

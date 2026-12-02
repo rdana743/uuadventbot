@@ -1,0 +1,26 @@
+[Unit]
+Description=UU Advent Telegram mini app and admin API
+After=network.target
+
+[Service]
+Type=simple
+User=uuadventbot
+Group=uuadventbot
+WorkingDirectory=/opt/uuadventbot
+EnvironmentFile=/etc/uuadventbot/uuadventbot.env
+Environment=APP_ENV=production
+Environment=DEMO_MODE=0
+Environment=APP_BASE_PATH=/advent
+Environment=PORT=8788
+Environment=ADVENT_DB=/var/lib/uuadventbot/advent.sqlite3
+ExecStart=/usr/bin/python3 /opt/uuadventbot/server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/uuadventbot
+
+[Install]
+WantedBy=multi-user.target

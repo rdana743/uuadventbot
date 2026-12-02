@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=/opt/uuadventbot
+branch=main
+
+if [[ ! -d "$repo/.git" ]]; then
+  echo "Missing Git checkout: $repo" >&2
+  exit 1
+fi
+
+if [[ -n "$(git -C "$repo" status --porcelain)" ]]; then
+  echo "Refusing to deploy: $repo has local changes." >&2
+  exit 1
+fi
+
+git -C "$repo" fetch --prune origin "$branch"
+git -C "$repo" merge --ff-only "origin/$branch"
+systemctl restart uuadventbot
+for attempt in {1..15}; do
+  if curl --fail --silent http://127.0.0.1:8788/advent/api/health >/dev/null; then
+    systemctl --no-pager --full status uuadventbot
+    echo "Deployed $(git -C "$repo" rev-parse --short HEAD)"
+    exit 0
+  fi
+  sleep 1
+done
+echo "Health check failed. Recent service log:" >&2
+journalctl -u uuadventbot -n 40 --no-pager >&2
+exit 1
