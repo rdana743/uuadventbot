@@ -220,6 +220,7 @@ def process_mailings():
         delay=0.06
         outcome="failed"
         try:
+            headers["User-Agent"]="HUMA-Advent/1.0"
             request=urllib.request.Request(endpoint,data=payload,headers=headers)
             with urllib.request.urlopen(request,timeout=20) as response:
                 if json.load(response).get("ok"): outcome="sent"
