@@ -382,7 +382,10 @@ class Handler(BaseHTTPRequestHandler):
                 sent=failed=0
                 for telegram_id in recipients:
                     payload=urllib.parse.urlencode({"chat_id":telegram_id,"text":message}).encode()
-                    req=urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",data=payload,method="POST")
+                    relay=os.environ.get("TELEGRAM_SEND_RELAY")
+                    endpoint=relay or f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+                    headers={"Authorization":"Bearer "+os.environ["TELEGRAM_RELAY_SECRET"]} if relay else {}
+                    req=urllib.request.Request(endpoint,data=payload,headers=headers,method="POST")
                     try:
                         with urllib.request.urlopen(req,timeout=12) as response:
                             result=json.loads(response.read()); sent+=1 if result.get("ok") else 0; failed+=0 if result.get("ok") else 1
