@@ -14,9 +14,9 @@ function renderSummary(){let s=summary, by=Object.fromEntries(s.funnel.map(x=>[x
  const d=s.daily,maxD=Math.max(1,...d.map(x=>x.users));$('#daily-chart').innerHTML=d.length?d.map(x=>`<div class="day-bar"><span>${x.users}</span><i style="height:${Math.max(4,x.users/maxD*110)}px"></i><small>${x.day.slice(5)}</small></div>`).join(''):'<p class="empty">Новые пользователи появятся здесь</p>';renderHistory();}
 function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${escape(c.body)}</p><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
-async function loadGifts(){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(!$('#gift-form [name=day]').value&&gifts.length)editGift(gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
-$('#gift-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,g={};for(let n of ['day','title','category','teaser','body','reward','action_label','action_url','icon'])g[n]=f.elements[n].value;g.day=+g.day;g.active=f.elements.active.checked;try{await api('/api/admin/gifts','POST',{gift:g});toast('Подарок сохранён');await loadGifts();summary=await api('/api/admin/summary');renderSummary()}catch(err){toast(err.message)}};
+async function loadGifts(){loadReviews();try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(!$('#gift-form [name=day]').value&&gifts.length)editGift(gifts[0].day)}catch(e){toast(e.message)}}
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+$('#gift-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,g={};for(let n of ['day','title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])g[n]=f.elements[n].value;g.day=+g.day;g.active=f.elements.active.checked;try{await api('/api/admin/gifts','POST',{gift:g});toast('Подарок сохранён');await loadGifts();summary=await api('/api/admin/summary');renderSummary()}catch(err){toast(err.message)}};
 async function loadUsers(){try{let d=await api('/api/admin/users');window.userRows=d.users;renderUsers()}catch(e){toast(e.message)}}
 function renderUsers(){let q=$('#quick-search').value.trim().toLowerCase(),rows=(window.userRows||[]).filter(u=>[u.first_name,u.username,u.telegram_id,u.source,u.campaign].join(' ').toLowerCase().includes(q));$('#users-table').innerHTML=rows.length?rows.map(u=>`<tr><td>${escape(u.first_name||'Пользователь')}<small>${u.username?'@'+escape(u.username):'#'+u.telegram_id}</small></td><td>${u.started_on}</td><td>${escape((u.last_seen||'').replace('T',' ').slice(0,16))}</td><td>${escape(u.source||'—')}</td><td>${escape(u.campaign||'—')}</td></tr>`).join(''):'<tr><td colspan="5">Пользователи не найдены</td></tr>'}
 $('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classList.contains('hidden'))renderUsers()});
@@ -56,3 +56,33 @@ flowForm.onsubmit = async event => {
   try { await api('/api/admin/flow','POST',{steps}); toast('Сценарий сохранён'); }
   catch (error) { toast(error.message); }
 };
+async function loadReviews(){
+  const list=$('#reviews');
+  try {
+    const {items}=await api('/api/admin/submissions');
+    list.replaceChildren();
+    if(!items.length) list.textContent='Работ на проверку пока нет.';
+    for(const item of items){
+      const row=document.createElement('article');
+      const title=document.createElement('p');
+      title.textContent='Окошко '+item.day+' · '+item.first_name;
+      const link=document.createElement('a');
+      link.textContent=item.answer;
+      link.href=item.answer;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      row.append(title,link);
+      for(const [status,label] of [['approved','Выдать подарок'],['retry','Вернуть на доработку']]){
+        const button=document.createElement('button');
+        button.textContent=label;
+        button.onclick=async()=>{
+          try{await api('/api/admin/review','POST',{...item,status});await loadReviews()}
+          catch(error){toast(error.message)}
+        };
+        row.append(button);
+      }
+      list.append(row);
+    }
+  } catch(error){toast(error.message)}
+}
+$('#reload-reviews').onclick=loadReviews;

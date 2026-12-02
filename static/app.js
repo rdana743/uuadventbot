@@ -25,10 +25,40 @@ function render(){if(!state)return;const {settings,gifts,available_days:availabl
  document.querySelectorAll('.door[data-day]').forEach(b=>b.onclick=()=>openGift(+b.dataset.day));
 }
 async function openGift(day){selected=state.gifts.find(g=>g.day===day);if(!selected)return;try{await api('/api/event',{event:'gift_open',day})}catch(e){toast(e.message);return}
- const g=selected;$('#modal-day').textContent=`ОКОШКО ${String(day).padStart(2,'0')}`;$('#modal-category').textContent=(g.category||'ПОДАРОК').toUpperCase();$('#modal-icon').textContent=g.icon||'✳';$('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#modal-reward').textContent=g.reward;$('#reward-wrap').style.display=g.reward?'flex':'none';$('#gift-action').textContent=g.claimed?'Подарок уже забран ✓':`${g.action_label||'Забрать подарок'} ↗`;$('#gift-action').disabled=!!g.claimed;$('#claim-note').textContent=g.claimed?'Он уже сохранён в твоём адвенте.':'';$('#gift-modal').classList.add('visible');$('#gift-modal').setAttribute('aria-hidden','false');tg?.HapticFeedback?.impactOccurred('light');}
+ const g=selected;$('#modal-day').textContent=`ОКОШКО ${String(day).padStart(2,'0')}`;$('#modal-category').textContent=(g.category||'ПОДАРОК').toUpperCase();$('#modal-icon').textContent=g.icon||'✳';$('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#task-answer').value='';showTask(g);$('#gift-modal').classList.add('visible');$('#gift-modal').setAttribute('aria-hidden','false');tg?.HapticFeedback?.impactOccurred('light');}
 function closeGift(){$('#gift-modal').classList.remove('visible');$('#gift-modal').setAttribute('aria-hidden','true')}
 document.querySelectorAll('[data-close]').forEach(e=>e.onclick=closeGift);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGift()});
-$('#gift-action').onclick=async()=>{if(!selected||selected.claimed)return;let b=$('#gift-action');b.disabled=true;try{await api('/api/event',{event:'gift_claim',day:selected.day});await api('/api/event',{event:'cta_click',day:selected.day});selected.claimed=true;state.gifts.find(x=>x.day===selected.day).claimed=true;$('#claim-note').textContent='Подарок сохранён в твоём адвенте ✳';b.textContent='Подарок забран ✓';toast('Готово! Этот подарок теперь твой.');tg?.HapticFeedback?.notificationOccurred('success');render();if(selected.action_url)setTimeout(()=>tg?.openLink?tg.openLink(selected.action_url):window.open(selected.action_url,'_blank','noopener'),500)}catch(e){b.disabled=false;toast(e.message)}};
+function showTask(g){
+  const pending=g.submission_status==='pending';
+  $('#response-wrap').hidden=g.claimed||pending;
+  $('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ на задание';
+  $('#reward-wrap').style.display=g.claimed?'flex':'none';
+  $('#modal-reward').textContent=g.reward||'';
+  const action=$('#gift-action');
+  action.hidden=pending||(g.claimed&&!g.action_url);
+  action.disabled=false;
+  action.textContent=g.claimed?(g.action_label||'Открыть подарок'):g.task_mode==='review'?'Отправить на проверку':'Отправить ответ и получить подарок';
+  $('#claim-note').textContent=g.claimed?'Подарок сохранён в этом окошке.':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Отправь новую ссылку.':'';
+}
+$('#gift-action').onclick=async()=>{
+  const gift=selected;
+  if(gift.claimed){
+    if(gift.action_url) tg?.openLink?tg.openLink(gift.action_url):window.open(gift.action_url,'_blank','noopener');
+    return;
+  }
+  const answer=$('#task-answer').value.trim();
+  if(!answer){$('#task-answer').focus();return}
+  $('#gift-action').disabled=true;
+  try {
+    await api('/api/tasks/submit',{day:gift.day,answer});
+    state=await api('/api/me');
+    render();
+    if(selected===gift){
+      selected=state.gifts.find(g=>g.day===gift.day);
+      if(selected)showTask(selected);else closeGift();
+    }
+  } catch(error){toast(error.message);if(selected===gift)$('#gift-action').disabled=false}
+};
 $('#calendar-jump').onclick=()=>$('#calendar').scrollIntoView({behavior:'smooth'});
 async function refresh(){
   try {state=await api('/api/me');render()}

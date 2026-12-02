@@ -99,6 +99,11 @@ def init_db():
         db.execute("CREATE TABLE IF NOT EXISTS telegram_updates (id INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE IF NOT EXISTS bot_flow(id INTEGER PRIMARY KEY, steps TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS bot_dialog(chat INTEGER PRIMARY KEY, steps TEXT NOT NULL, pos INTEGER NOT NULL)")
+        if "task_mode" not in {row["name"] for row in db.execute("PRAGMA table_info(gifts)")}:
+            db.execute("ALTER TABLE gifts ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'text'")
+        db.execute("""CREATE TABLE IF NOT EXISTS submissions(
+            user_id INTEGER REFERENCES users(id), day INTEGER REFERENCES gifts(day),
+            answer TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(user_id,day))""")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -161,6 +166,28 @@ def create_or_touch_user(db, telegram_user, start_param):
     row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param})
     return row,True
 
+def valid_link(value):
+    try:
+        url=urllib.parse.urlsplit(value)
+        return url.scheme=="https" and bool(url.hostname) and not any(c.isspace() for c in value)
+    except ValueError:
+        return False
+
+def public_gift(gift, available, claimed, status):
+    item = {key:gift[key] for key in ("day","title","icon","active")}
+    item.update(unlocked=gift["day"]<=available, claimed=claimed)
+    if item["unlocked"]:
+        item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
+        item["submission_status"]=status
+        if claimed:
+            item.update({key:gift[key] for key in ("reward","action_url","action_label")})
+    return item
+
+def grant_reward(db, uid, day):
+    if db.execute("INSERT OR IGNORE INTO claims VALUES(?,?,?)",(uid,day,iso_now())).rowcount:
+        track(db,uid,"task_complete",day)
+        track(db,uid,"gift_claim",day)
+
 def rowdict(row): return dict(row) if row else None
 
 class Handler(BaseHTTPRequestHandler):
@@ -195,10 +222,16 @@ class Handler(BaseHTTPRequestHandler):
                 track(db,user["id"],"calendar_view")
                 cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts WHERE active=1 AND day<=? ORDER BY day",(int(cfg["campaign_days"]),)).fetchall()
                 claims={x["day"] for x in db.execute("SELECT day FROM claims WHERE user_id=?",(user["id"],))}
-                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[{**(dict(g) if g["day"]<=available else {k:g[k] for k in ("day","title","icon","active")}),"unlocked":g["day"]<=available,"claimed":g["day"] in claims} for g in gifts]})
+                statuses=dict(db.execute("SELECT day,status FROM submissions WHERE user_id=?",(user["id"],)))
+                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
             if path=="/api/admin/flow":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 return self.json({"steps":read_flow(db)})
+            if path=="/api/admin/submissions":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                rows=db.execute("""SELECT s.*,u.first_name FROM submissions s JOIN users u ON u.id=s.user_id
+                                   WHERE status='pending' ORDER BY s.rowid LIMIT 100""")
+                return self.json({"items":[dict(row) for row in rows]})
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -254,6 +287,39 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"method":"sendMessage","chat_id":chat["id"],"text":step["text"],"reply_markup":markup})
         data=self.body()
         with DB_LOCK, connect() as db:
+            if path=="/api/tasks/submit":
+                user=self.user(db)
+                if not user: return self.json({"error":"Открой календарь в Telegram"},401)
+                day=data.get("day")
+                if type(day) is not int or not 1<=day<=day_state(db,user):
+                    return self.json({"error":"Окошко закрыто"},403)
+                gift=db.execute("SELECT * FROM gifts WHERE day=? AND active=1",(day,)).fetchone()
+                if not gift: return self.json({"error":"Окошко скрыто"},404)
+                uid=user["id"]
+                if db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(uid,day)).fetchone():
+                    return self.json({"status":"approved"})
+                prior=db.execute("SELECT status FROM submissions WHERE user_id=? AND day=?",(uid,day)).fetchone()
+                if prior and prior[0]=="pending": return self.json({"status":"pending"})
+                answer=data.get("answer")
+                if not isinstance(answer,str) or not 1<=len(answer.strip())<=2000:
+                    return self.json({"error":"Добавь ответ длиной до 2000 символов"},400)
+                status="approved"
+                if gift["task_mode"]=="review":
+                    if not valid_link(answer.strip()): return self.json({"error":"Введи HTTPS-ссылку на работу"},400)
+                    status="pending"
+                db.execute("INSERT OR REPLACE INTO submissions VALUES(?,?,?,?)",(uid,day,answer.strip(),status))
+                if status=="approved": grant_reward(db,uid,day)
+                return self.json({"status":status})
+            if path=="/api/admin/review":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                status=data.get("status")
+                if status not in ("approved","retry"): return self.json({"error":"Некорректное решение"},400)
+                uid,day=data.get("user_id"),data.get("day")
+                changed=db.execute("UPDATE submissions SET status=? WHERE user_id=? AND day=? AND status='pending' AND answer=?",
+                                   (status,uid,day,data.get("answer"))).rowcount
+                if not changed: return self.json({"error":"Заявка уже изменилась"},409)
+                if status=="approved": grant_reward(db,uid,day)
+                return self.json({"ok":True})
             if path=="/api/event":
                 user=self.user(db)
                 if not user:return self.json({"error":"Telegram auth required"},401)
@@ -266,18 +332,23 @@ class Handler(BaseHTTPRequestHandler):
                     if day>day_state(db,user):return self.json({"error":"Gift is locked"},403)
                 if event=="gift_open":
                     track(db,user["id"],event,day); db.execute("UPDATE users SET consent=MAX(consent,?) WHERE id=?",(int(bool(data.get("consent"))),user["id"]))
-                elif event=="gift_claim":
-                    if not db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(user["id"],day)).fetchone():db.execute("INSERT INTO claims VALUES(?,?,?)",(user["id"],day,iso_now()))
-                    track(db,user["id"],event,day)
+                elif event in ("gift_claim","task_complete"):
+                    return self.json({"error":"Сначала отправь результат задания"},403)
                 else: track(db,user["id"],event,day,data.get("details"))
                 return self.json({"ok":True})
             if path=="/api/admin/gifts":
                 if not self.admin():return self.json({"error":"Unauthorized"},401)
                 gift=data.get("gift",{}); day=int(gift.get("day",0))
                 if day<1:return self.json({"error":"Некорректный номер дня"},400)
+                mode=gift.get("task_mode","text")
+                if mode not in ("text","review") or not gift.get("body","").strip() or not gift.get("reward","").strip():
+                    return self.json({"error":"Укажите задание, режим проверки и подарок"},400)
+                if gift.get("action_url") and not valid_link(gift["action_url"]):
+                    return self.json({"error":"Ссылка подарка должна начинаться с https://"},400)
                 fields=(gift.get("title",""),gift.get("category",""),gift.get("teaser",""),gift.get("body",""),gift.get("reward",""),gift.get("action_label",""),gift.get("action_url",""),gift.get("icon","✳"),int(bool(gift.get("active",True))),day)
                 db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
+                db.execute("UPDATE gifts SET task_mode=? WHERE day=?",(mode,day))
                 return self.json({"ok":True})
             if path=="/api/admin/flow":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)

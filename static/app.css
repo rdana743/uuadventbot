@@ -8,3 +8,4 @@
 #miniapp .door.locked {background:#e5e5e1;color:#565652}
 #miniapp .door.claimed {background:#c9d5bf;color:#172514}
 @media(max-width:600px){#miniapp .door-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.gift-card{max-height:85dvh;overflow-y:auto;padding-bottom:max(24px,env(safe-area-inset-bottom))}}
+#response-wrap{display:grid;gap:.5rem;margin:1rem 0;text-align:left}#response-wrap textarea{font:inherit;border:1px solid currentColor;background:#fff;padding:.75rem;border-radius:.5rem;width:100%;box-sizing:border-box}#response-wrap[hidden],#gift-action[hidden]{display:none}
