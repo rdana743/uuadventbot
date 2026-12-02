@@ -467,7 +467,7 @@ class Handler(BaseHTTPRequestHandler):
         try: target.relative_to(static_root)
         except ValueError: return self.json({"error":"Not found"},404)
         if not target.is_file():return self.json({"error":"Not found"},404)
-        ctype="text/html; charset=utf-8" if target.suffix==".html" else "text/css; charset=utf-8" if target.suffix==".css" else "application/javascript; charset=utf-8" if target.suffix==".js" else "application/octet-stream"
+        ctype="text/html; charset=utf-8" if target.suffix==".html" else "text/css; charset=utf-8" if target.suffix==".css" else "application/javascript; charset=utf-8" if target.suffix==".js" else "image/webp" if target.suffix==".webp" else "application/octet-stream"
         raw=target.read_bytes()
         if target.suffix==".html":
             base=(BASE_PATH or "")+"/"

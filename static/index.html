@@ -1,44 +1,16 @@
 <!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f3f0e9" />
-  <title>Твой адвент · Universal University</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="app.css" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-</head>
-<body>
-  <main id="miniapp" class="screen">
-    <header class="topbar">
-      <a class="brand" href="#home" aria-label="Universal University"><span class="brand-mark"><i></i><i></i></span><span>UNIVERSAL<br>UNIVERSITY</span></a>
-      <button class="icon-button" id="calendar-jump" aria-label="Перейти к календарю">↓</button>
-    </header>
-    <section class="hero" id="home">
-      <div class="eyebrow"><span class="dot"></span><span id="campaign-caption">НОВОГОДНИЙ СПЕЦПРОЕКТ · С 15 ДЕКАБРЯ</span></div>
-      <h1 id="welcome-title">Твой декабрь,<br><em>чтобы</em> создавать<br>новое</h1>
-      <div class="hero-bottom">
-        <p id="welcome-text">Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут.</p>
-        <div class="calendar-art" aria-label="Адвент календарь"><div class="hanger"></div><span class="art-label">UU CREATIVE<br>ADVENT</span><strong>12</strong><span class="art-caption">ДНЕЙ ДЛЯ НОВОЙ ИДЕИ</span><span class="art-stamp">NEW<br>YEAR</span><span class="sparkle">✳</span></div>
-      </div>
-    </section>
-    <section class="calendar-section" id="calendar">
-      <div class="section-overline">ТВОЙ АДВЕНТ</div>
-      <div class="calendar-heading"><div><h2>Открой своё<br><em>окошко</em></h2><p id="calendar-subtitle">Каждый день — новый повод создать что-то своё.</p></div><div class="counter"><b id="progress-count">0/12</b><span>ДНЕЙ</span></div></div>
-      <div class="progress-track"><span id="progress-bar"></span></div>
-      <div id="status-note" class="status-note"><span class="status-icon">✳</span><span id="status-text">Календарь скоро откроется</span></div>
-      <div id="door-grid" class="door-grid" aria-live="polite"></div>
-      <div class="legend"><span><i class="legend-open"></i> ОТКРЫТО</span><span><i class="legend-today"></i> ДОСТУПНО СЕГОДНЯ</span><span><i class="legend-locked">⌑</i> СКОРО</span></div>
-    </section>
-    <section class="manifesto"><div class="manifesto-stamp">THE GIFT<br>IS AN IDEA</div><div><span class="section-overline">МАЛЕНЬКИЕ ШАГИ · БОЛЬШИЕ ИДЕИ</span><h2>Создавай<br><em>своё</em></h2><p>Короткие задания помогут посмотреть на привычное по-новому. А каждый подарок станет маленьким шагом к тому, чем хочется заниматься дальше.</p></div><span class="manifesto-star">✳</span></section>
-    <section class="about"><span class="section-overline">КАК ЭТО РАБОТАЕТ</span><div class="steps"><article><b>01</b><h3>Открывай</h3><p>Каждый день появляется новое окошко.</p></article><article><b>02</b><h3>Пробуй</h3><p>Внутри — творческое задание или подарок.</p></article><article><b>03</b><h3>Собирай</h3><p>Возвращайся за своей следующей идеей.</p></article></div></section>
-    <footer><span class="brand-mark"><i></i><i></i></span><span>UNIVERSAL UNIVERSITY</span><a href="#home">НАВЕРХ ↑</a></footer>
-  </main>
-  <div id="gift-modal" class="modal" aria-hidden="true"><div class="modal-backdrop" data-close></div><article class="gift-card"><button class="modal-close" data-close aria-label="Закрыть">×</button><div class="gift-card-top"><span id="modal-day">ОКОШКО 01</span><span id="modal-category">ТВОРЧЕСКИЙ СТАРТ</span></div><div class="gift-icon" id="modal-icon">✳</div><h2 id="modal-title"></h2><p id="modal-teaser" class="modal-teaser"></p><div class="gift-divider"></div><div class="gift-label">ТВОЁ ЗАДАНИЕ</div><p id="modal-body" class="modal-body"></p><label id="response-wrap"><span id="response-label">Твой ответ</span><textarea rows="3" maxlength="2000" id="task-answer"></textarea></label><div id="reward-wrap" class="reward-wrap"><span>ТВОЙ ПОДАРОК</span><b id="modal-reward"></b></div><button id="gift-action" class="primary-button">Забрать подарок ↗</button><p id="claim-note" class="claim-note"></p></article></div>
-  <div id="toast" class="toast" role="status"></div>
-  <script src="app.js"></script>
-</body>
-</html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131313"><title>Адвент · Universal University</title>
+<link rel="stylesheet" href="mobile.css"><script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head><body><main>
+<header><b>universal.university</b><span>Адвент</span></header>
+<section id="today"><div class="hero"><div class="orbit"></div><img id="hero-art" src="art/01.webp" alt=""><div class="hero-copy"><small id="hero-label">ТВОРЧЕСКИЙ АДВЕНТ</small><h1 id="hero-title">Твой декабрь<br>для идей</h1><p id="hero-info">Творческие задания и подарки Universal University.</p></div><button id="hero-action" disabled>Загрузка…</button></div>
+<div class="progress"><div><strong>Твой прогресс</strong><span id="score">—</span></div><div id="segments"></div></div>
+<section id="peek" hidden><div class="peek-head"><h2>Окошки</h2><button id="all-days">Все дни →</button></div><div class="grid" id="peek-doors"></div></section><section class="upcoming" id="next-block" hidden><small>СЛЕДУЮЩЕЕ ОКОШКО</small><h2 id="next-title"></h2><p id="next-date"></p></section>
+</section>
+<section id="calendar" hidden><small>ТВОЙ АДВЕНТ</small><h1>Календарь</h1><p id="calendar-info"></p><div id="doors" class="grid"></div></section>
+<section id="collection" hidden><small>ЛИЧНАЯ КОЛЛЕКЦИЯ</small><h1>Мои подарки</h1><div id="rewards"></div></section>
+<nav aria-label="Разделы приложения"><button data-page="today"><i>✳</i>Сегодня</button><button data-page="calendar"><i>▦</i>Календарь</button><button data-page="collection"><i>◇</i>Подарки</button></nav>
+</main><dialog id="sheet" aria-labelledby="modal-title"><article><button class="close" aria-label="Закрыть">×</button><div class="cover"><img id="sheet-art" alt=""><small id="modal-category"></small><b id="modal-day"></b></div><section><h2 id="modal-title"></h2><p id="modal-teaser"></p><div id="task"><small>ЗАДАНИЕ</small><p id="modal-body"></p></div><label id="response-wrap"><span id="response-label"></span><textarea rows="3" maxlength="2000" id="task-answer"></textarea></label><div id="reward-wrap"><small>ТВОЙ ПОДАРОК</small><strong id="modal-reward"></strong></div><p id="claim-note" role="status"></p><button id="gift-action" class="primary"></button></section></article></dialog>
+<div id="toast" role="status"></div><script src="app.js"></script></body></html>
