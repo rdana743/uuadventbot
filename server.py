@@ -107,6 +107,8 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS mailing_jobs(
             campaign_id INTEGER REFERENCES campaigns(id), chat_id TEXT, status TEXT DEFAULT 'queued',
             PRIMARY KEY(campaign_id,chat_id))""")
+        if "sources" not in {row["name"] for row in db.execute("PRAGMA table_info(campaigns)")}:
+            db.execute("ALTER TABLE campaigns ADD COLUMN sources TEXT")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -237,6 +239,24 @@ def process_mailings():
             db.execute("UPDATE mailing_jobs SET status=? WHERE campaign_id=? AND chat_id=?",(outcome,cid,chat))
         time.sleep(delay)
 
+def mailing_selection(audience, sources):
+    conditions, params = [], []
+    if audience == "active":
+        conditions.append("u.last_seen>=?")
+        params.append((datetime.now(timezone.utc)-timedelta(days=7)).isoformat())
+    elif audience in ("claimed","not_claimed"):
+        exists = "EXISTS (SELECT 1 FROM claims c WHERE c.user_id=u.id)"
+        conditions.append(exists if audience=="claimed" else "NOT "+exists)
+    elif audience != "all":
+        raise ValueError("Неверный сегмент")
+    if sources is not None:
+        if not isinstance(sources,list) or len(sources)>500 or not all(isinstance(s,str) for s in sources):
+            raise ValueError("Неверный список источников")
+        placeholders = ",".join("?" for _ in sources)
+        conditions.append(f"u.source IN ({placeholders})" if sources else "0")
+        params.extend(sources)
+    return " FROM users u" + (" WHERE "+" AND ".join(conditions) if conditions else ""), params
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "AdventMiniApp/1.0"
     def log_message(self, fmt, *args): print(f"[{self.log_date_time_string()}] {fmt % args}")
@@ -279,6 +299,9 @@ class Handler(BaseHTTPRequestHandler):
                 rows=db.execute("""SELECT s.*,u.first_name FROM submissions s JOIN users u ON u.id=s.user_id
                                    WHERE status='pending' ORDER BY s.rowid LIMIT 100""")
                 return self.json({"items":[dict(row) for row in rows]})
+            if path=="/api/admin/mailing-sources":
+                if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                return self.json({"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -411,24 +434,25 @@ class Handler(BaseHTTPRequestHandler):
                         if k=="campaign_days" and not (1<=int(v)<=31):return self.json({"error":"Длительность должна быть от 1 до 31 дня"},400)
                         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
                 return self.json({"ok":True})
-            if path=="/api/admin/broadcast":
+            if path in ("/api/admin/broadcast","/api/admin/broadcast-preview"):
                 if not self.admin():return self.json({"error":"Unauthorized"},401)
                 title=str(data.get("title", "")).strip(); message=str(data.get("message", "")).strip(); audience=data.get("audience","all")
+                sources=data.get("sources")
+                try: selection,params=mailing_selection(audience,sources)
+                except ValueError as error: return self.json({"error":str(error)},400)
+                if path.endswith("-preview"):
+                    return self.json({"recipients":db.execute("SELECT count(*)"+selection,params).fetchone()[0]})
                 if len(message)>4096:return self.json({"error":"Максимум 4096 символов"},400)
                 if not message:return self.json({"error":"Добавьте текст рассылки"},400)
-                if audience not in ("all","active","claimed","not_claimed"):return self.json({"error":"Неверный сегмент"},400)
-                query="SELECT DISTINCT u.telegram_id FROM users u"
-                if audience=="active":query+=" WHERE u.last_seen>=?"; params=((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)
-                elif audience=="claimed":query+=" JOIN claims c ON c.user_id=u.id"; params=()
-                elif audience=="not_claimed":query+=" WHERE NOT EXISTS (SELECT 1 FROM claims c WHERE c.user_id=u.id)"; params=()
-                else:params=()
-                recipients=[r[0] for r in db.execute(query,params)]
+                recipients=[row[0] for row in db.execute("SELECT u.telegram_id"+selection,params)]
+                if not recipients:return self.json({"error":"В выбранной аудитории нет получателей"},400)
+                saved_sources=json.dumps(sources,ensure_ascii=False) if sources is not None else None
                 if not BOT_TOKEN:
-                    db.execute("INSERT INTO campaigns(title,body,audience,status,sent,failed,created_at) VALUES(?,?,?,'preview',0,0,?)",(title or "Без названия",message,audience,iso_now()))
+                    db.execute("INSERT INTO campaigns(title,body,audience,sources,status,sent,failed,created_at) VALUES(?,?,?,?,'preview',0,0,?)",(title or "Без названия",message,audience,saved_sources,iso_now()))
                     return self.json({"ok":True,"mode":"preview","recipients":len(recipients),"message":"Рассылка сохранена как черновик. Добавьте TELEGRAM_BOT_TOKEN для отправки."})
                 if APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
                     return self.json({"error":"Канал отправки ещё не подключён"},503)
-                cur=db.execute("INSERT INTO campaigns(title,body,audience,status,created_at) VALUES(?,?,?,'sending',?)",(title or "Без названия",message,audience,iso_now())); campaign_id=cur.lastrowid
+                cur=db.execute("INSERT INTO campaigns(title,body,audience,sources,status,created_at) VALUES(?,?,?,?,'sending',?)",(title or "Без названия",message,audience,saved_sources,iso_now())); campaign_id=cur.lastrowid
                 db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id) VALUES(?,?)",((campaign_id,chat) for chat in recipients))
                 if not recipients:
                     db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
