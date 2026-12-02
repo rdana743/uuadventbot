@@ -54,7 +54,7 @@ def connect():
     con.execute("PRAGMA foreign_keys=ON")
     return con
 
-DEFAULT_FLOW = [{"text": "Привет! Это творческий адвент Universal University. За каждым окошком — небольшое задание или подарок.\n\nНачинаем 15 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nЗагляни в свой календарь ↓", "button": "Открыть мой адвент"}]
+DEFAULT_FLOW = [{"text": "Привет! Это творческий адвент Universal University. За каждым окошком — небольшое задание или подарок.\n\nПервое окошко уже открыто! Второе появится не раньше 16 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nЗагляни в свой календарь ↓", "button": "Открыть мой адвент"}]
 
 def read_flow(db):
     row = db.execute("SELECT steps FROM bot_flow WHERE id=1").fetchone()
@@ -148,7 +148,7 @@ def validate_init_data(init_data):
 def day_state(db, user_row):
     cfg = settings(db); today = now_msk().date(); start = date.fromisoformat(cfg["campaign_start"])
     user_start = date.fromisoformat(user_row["started_on"])
-    if today < start: available = 0
+    if today < start: available = 1
     else: available = min(int(cfg["campaign_days"]), (today - max(start,user_start)).days + 1)
     return available
 
