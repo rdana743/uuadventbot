@@ -104,6 +104,9 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS submissions(
             user_id INTEGER REFERENCES users(id), day INTEGER REFERENCES gifts(day),
             answer TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(user_id,day))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS mailing_jobs(
+            campaign_id INTEGER REFERENCES campaigns(id), chat_id TEXT, status TEXT DEFAULT 'queued',
+            PRIMARY KEY(campaign_id,chat_id))""")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -189,6 +192,49 @@ def grant_reward(db, uid, day):
         track(db,uid,"gift_claim",day)
 
 def rowdict(row): return dict(row) if row else None
+
+def process_mailings():
+    # A connection lost after sendMessage may already have delivered. Never replay it blindly.
+    with connect() as db:
+        db.execute("UPDATE mailing_jobs SET status='failed' WHERE status='inflight'")
+    while True:
+        with connect() as db:
+            db.execute("""UPDATE campaigns SET
+                sent=(SELECT count(*) FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='sent'),
+                failed=(SELECT count(*) FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed'),
+                status=CASE WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='queued') THEN 'sending'
+                    WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed') THEN 'partial' ELSE 'sent' END
+                WHERE status='sending' AND EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id)""")
+            job=db.execute("""SELECT campaign_id,chat_id,body FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
+                              WHERE mailing_jobs.status='queued' ORDER BY campaign_id LIMIT 1""").fetchone()
+            if job:
+                cid,chat,message=job
+                db.execute("UPDATE mailing_jobs SET status='inflight' WHERE campaign_id=? AND chat_id=?",(cid,chat))
+        if not job:
+            time.sleep(2)
+            continue
+        endpoint=os.environ.get("TELEGRAM_SEND_RELAY")
+        headers={"Authorization":"Bearer "+os.environ.get("TELEGRAM_RELAY_SECRET","")} if endpoint else {}
+        endpoint=endpoint or f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+        payload=urllib.parse.urlencode({"chat_id":chat,"text":message}).encode()
+        delay=0.06
+        outcome="failed"
+        try:
+            request=urllib.request.Request(endpoint,data=payload,headers=headers)
+            with urllib.request.urlopen(request,timeout=20) as response:
+                if json.load(response).get("ok"): outcome="sent"
+        except urllib.error.HTTPError as error:
+            if error.code==429:
+                try:
+                    delay=max(1,int(json.load(error)["parameters"]["retry_after"]))
+                    outcome="queued"
+                except (KeyError,ValueError,TypeError):
+                    pass
+        except (OSError,ValueError):
+            pass
+        with connect() as db:
+            db.execute("UPDATE mailing_jobs SET status=? WHERE campaign_id=? AND chat_id=?",(outcome,cid,chat))
+        time.sleep(delay)
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "AdventMiniApp/1.0"
@@ -367,6 +413,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/admin/broadcast":
                 if not self.admin():return self.json({"error":"Unauthorized"},401)
                 title=str(data.get("title", "")).strip(); message=str(data.get("message", "")).strip(); audience=data.get("audience","all")
+                if len(message)>4096:return self.json({"error":"Максимум 4096 символов"},400)
                 if not message:return self.json({"error":"Добавьте текст рассылки"},400)
                 if audience not in ("all","active","claimed","not_claimed"):return self.json({"error":"Неверный сегмент"},400)
                 query="SELECT DISTINCT u.telegram_id FROM users u"
@@ -378,21 +425,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not BOT_TOKEN:
                     db.execute("INSERT INTO campaigns(title,body,audience,status,sent,failed,created_at) VALUES(?,?,?,'preview',0,0,?)",(title or "Без названия",message,audience,iso_now()))
                     return self.json({"ok":True,"mode":"preview","recipients":len(recipients),"message":"Рассылка сохранена как черновик. Добавьте TELEGRAM_BOT_TOKEN для отправки."})
+                if APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
+                    return self.json({"error":"Канал отправки ещё не подключён"},503)
                 cur=db.execute("INSERT INTO campaigns(title,body,audience,status,created_at) VALUES(?,?,?,'sending',?)",(title or "Без названия",message,audience,iso_now())); campaign_id=cur.lastrowid
-                sent=failed=0
-                for telegram_id in recipients:
-                    payload=urllib.parse.urlencode({"chat_id":telegram_id,"text":message}).encode()
-                    relay=os.environ.get("TELEGRAM_SEND_RELAY")
-                    endpoint=relay or f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-                    headers={"Authorization":"Bearer "+os.environ["TELEGRAM_RELAY_SECRET"]} if relay else {}
-                    req=urllib.request.Request(endpoint,data=payload,headers=headers,method="POST")
-                    try:
-                        with urllib.request.urlopen(req,timeout=12) as response:
-                            result=json.loads(response.read()); sent+=1 if result.get("ok") else 0; failed+=0 if result.get("ok") else 1
-                    except Exception:failed+=1
-                    time.sleep(0.05)
-                db.execute("UPDATE campaigns SET status=?,sent=?,failed=? WHERE id=?",("sent" if not failed else "partial",sent,failed,campaign_id))
-                return self.json({"ok":True,"mode":"sent","recipients":len(recipients),"sent":sent,"failed":failed})
+                db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id) VALUES(?,?)",((campaign_id,chat) for chat in recipients))
+                if not recipients:
+                    db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
+                db.commit()
+                return self.json({"ok":True,"mode":"queued","recipients":len(recipients),"campaign_id":campaign_id})
+
         self.json({"error":"Not found"},404)
     def do_PUT(self): self.do_POST()
     def static(self,path):
@@ -410,4 +451,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     init_db(); print(f"Advent mini app on http://localhost:{PORT} | admin key: {ADMIN_KEY if ADMIN_KEY=='local-advent-admin' else '[configured]'}")
+    threading.Thread(target=process_mailings,daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1",PORT),Handler).serve_forever()

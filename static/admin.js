@@ -22,7 +22,7 @@ function renderUsers(){let q=$('#quick-search').value.trim().toLowerCase(),rows=
 $('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classList.contains('hidden'))renderUsers()});
 function fillSettings(){let f=$('#settings-form');for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])f.elements[n].value=cfg[n]||''}
 $('#settings-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={};for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])o[n]=f.elements[n].value;try{await api('/api/admin/settings','POST',o);toast('Настройки сохранены');await loadAll()}catch(err){toast(err.message)}};
-$('#mailing-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={title:f.elements.title.value,message:f.elements.message.value,audience:f.elements.audience.value};if(!confirm('Подтвердите отправку рассылки выбранному сегменту. Если токен бота настроен, сообщения будут отправлены в Telegram.'))return;let b=$('#send-mailing');b.disabled=true;try{let d=await api('/api/admin/broadcast','POST',o);toast(d.mode==='preview'?d.message:`Отправлено: ${d.sent}, ошибок: ${d.failed}`);summary=await api('/api/admin/summary');renderSummary();}catch(err){toast(err.message)}finally{b.disabled=false}};
+$('#mailing-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={title:f.elements.title.value,message:f.elements.message.value,audience:f.elements.audience.value};if(!confirm('Подтвердите отправку рассылки выбранному сегменту. Если токен бота настроен, сообщения будут отправлены в Telegram.'))return;let b=$('#send-mailing');b.disabled=true;try{let d=await api('/api/admin/broadcast','POST',o);toast(d.mode==='preview'?d.message:`Рассылка поставлена в очередь. Получателей: ${d.recipients}`);summary=await api('/api/admin/summary');renderSummary();}catch(err){toast(err.message)}finally{b.disabled=false}};
 function escape(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 if(key){$('#admin-key').value=key;api('/api/admin/summary').then(showPanel).catch(()=>localStorage.removeItem('advent-admin-key'))}
 
@@ -86,3 +86,8 @@ async function loadReviews(){
   } catch(error){toast(error.message)}
 }
 $('#reload-reviews').onclick=loadReviews;
+
+setInterval(async()=>{
+  if (!key || document.hidden || !summary?.campaigns?.some(c=>c.status==='sending')) return;
+  try {summary=await api('/api/admin/summary');renderHistory()} catch {}
+},5000);
