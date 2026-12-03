@@ -37,27 +37,35 @@ button,a,input,select,textarea{outline-offset:3px} :focus-visible{outline:2px so
 .school-link-fields input,.school-link-fields select{width:100%;min-width:0}
 @media(max-width:850px){.school-link-fields{grid-template-columns:minmax(0,1fr)}.school-link-fields button{justify-self:start}}
 
-#tab-analytics h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.055em;margin:0}
-#tab-analytics .panel h2{margin:0 0 12px}
-#tab-analytics .panel p{color:var(--muted);max-width:76ch;font-size:14px}
-.bi-filters{display:flex;gap:16px;flex-wrap:wrap}
-.bi-filters label{display:grid;gap:6px;min-width:0}
-.bi-filters select{max-width:100%}
-#bi-report .panel{margin-bottom:16px}
-.bi-scroll{overflow:auto}
-.bi-key{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.bi-key i,.bi-pair i{background:#37473d;border-radius:4px}
-.bi-key i{width:12px;height:12px}
-.bi-key i:nth-of-type(2),.bi-pair>div:nth-child(2) i{background:#a4bc78}
-.bi-days,.bi-tiles{display:flex;gap:8px;min-width:100%;width:max-content}
-.bi-day{flex:1;min-width:52px;text-align:center}
-.bi-pair{height:122px;display:flex;justify-content:center;align-items:flex-end;gap:3px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 29px,#edefe8 29px 30px)}
-.bi-pair i{display:block;width:17px;margin:auto}
-.bi-pair small,.bi-day time,.bi-tile span{font-size:11px;font-variant-numeric:tabular-nums}
-.bi-tile{min-width:68px;flex:1;display:grid;gap:6px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f6f7f2;background:color-mix(in srgb,#a6c587 var(--fill),#f6f7f2)}
-.bi-tile b{font-size:21px}
-.bi-rank{display:grid;grid-template-columns:1fr auto 40px;align-items:baseline;gap:4px 8px;margin:12px 0}
-.bi-rank small{text-align:right;color:var(--muted)}
-.bi-rank meter{grid-column:1/-1;width:100%;height:8px;accent-color:#68824f}
-@media(max-width:600px){.bi-filters label{width:100%}}
 @media(max-width:900px){#dashboard{grid-template-columns:minmax(0,1fr)}.rail{min-width:0}}
+
+#tab-analytics{--forest:#163c34;--mint:#97cba7;--fine:#dbe2d9;font-variant-numeric:tabular-nums}
+.report-heading,.bi-chart header,.bi-lead,.bi-columns,.bi-filters,#bi-kpis{display:flex;gap:16px}
+.report-heading,.bi-chart header{align-items:center;justify-content:space-between;flex-wrap:wrap}
+.report-heading{margin:28px 0 18px}.report-heading h1{font-size:clamp(30px,4vw,54px);line-height:1;letter-spacing:-.065em;margin:0}
+.report-heading>span,.bi-key,#bi-detail,#tab-analytics .panel>p{font-size:13px;color:#516058}
+.bi-filters{flex-wrap:wrap;margin-bottom:20px}.bi-filters label{display:grid;gap:5px;max-width:100%}.bi-filters select{max-width:100%;background:white}
+#bi-status:empty{display:none}
+.bi-lead,.bi-columns,#bi-report>.panel{margin-bottom:16px}
+#bi-conversion,#bi-kpis,.bi-columns>.panel{flex:1;min-width:0}
+#bi-conversion{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--forest);color:#fff;border-radius:17px;padding:24px;flex:.75}
+#bi-conversion>div,#bi-kpis article{display:grid;gap:7px;align-content:center}
+#bi-conversion strong{font-size:clamp(44px,5vw,70px);letter-spacing:-.08em;line-height:1}
+#bi-conversion small{color:#d0e3d6}.bi-ring{flex:none;width:clamp(40px,6vw,82px);aspect-ratio:1;border-radius:50%;background:conic-gradient(#c4ec95 var(--segment),#41635a 0);mask:radial-gradient(closest-side,transparent 71%,black 73%)}
+#bi-kpis{background:#fff;border:1px solid var(--fine);border-radius:17px;gap:0;flex:1.55;padding:20px 4px}
+#bi-kpis article{flex:1;padding:0 clamp(10px,1.4vw,24px);border-left:1px solid var(--fine)}
+#bi-kpis article:first-child{border:0}#bi-kpis b{font-size:clamp(28px,3.8vw,48px);letter-spacing:-.065em;line-height:1}
+#bi-kpis span,#bi-conversion span{font-weight:600;font-size:14px}#bi-kpis small{color:#58635a}
+#bi-report .panel{border-color:var(--fine);margin-top:0}#bi-report h2{font-size:clamp(20px,2vw,26px);margin:0 0 12px}
+.bi-chart header{margin-bottom:18px}.bi-chart header h2{margin-bottom:0!important}.bi-key{display:flex;align-items:center;gap:7px;margin:0;flex-wrap:wrap}.bi-key i{width:9px;height:9px;border-radius:2px;background:var(--forest)}.bi-key i:nth-of-type(2){background:var(--mint);margin-left:8px}
+.plot-layout{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+#bi-axis{display:flex;flex-direction:column;justify-content:space-between;height:151px;font-size:10px;text-align:right;color:#5a675e}
+.bi-scroll{overflow:auto}.plot-days{display:flex;min-width:100%;width:max-content;background:repeating-linear-gradient(to top,transparent 0 35px,var(--fine) 35px 36px) 0 4px/100% 145px no-repeat}
+#tab-analytics .plot-day{flex:1;min-width:46px;display:grid;gap:8px;justify-items:center;border:0;border-radius:5px;background:transparent;padding:4px 3px;color:#536258;font-size:11px}
+#tab-analytics .plot-day.selected{background:#88bda51a}.plot-bars{display:flex;height:144px;gap:2px;align-items:flex-end}.plot-bars i{width:clamp(9px,1.4vw,20px);background:var(--forest);border-radius:3px 3px 0 0}.plot-bars i+i{background:var(--mint)}
+#bi-detail{margin-top:16px;border-top:1px solid var(--fine);padding-top:12px}
+.bi-rank{display:grid;grid-template-columns:minmax(0,1fr) auto 45px;gap:5px 8px;align-items:baseline;margin:12px 0;font-size:14px}.bi-rank small{text-align:right;color:#536258}.rank-track{grid-column:1/-1;background:#edf1eb;border-radius:4px;height:6px;overflow:hidden}.rank-track i{display:block;height:100%;background:#437567}#bi-funnel .rank-track i{background:#789959}
+#bi-retention{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.bi-tile{display:grid;gap:5px;padding:10px;border-radius:7px;background:color-mix(in srgb,#82bf91 var(--fill),#eff4ee);color:#214335}.bi-tile small,.bi-tile span{font-size:11px}.bi-tile b{font-size:22px}.bi-tile.unobserved{color:#647068;background:repeating-linear-gradient(135deg,#f5f6f3 0 5px,#ecefe9 5px 6px)}
+#bi-gifts td:nth-child(n+3),#tab-analytics th:nth-child(n+3){text-align:right}
+@media(max-width:1050px){.bi-lead{flex-direction:column}.bi-columns{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.bi-filters label{width:100%}.report-heading{gap:8px}.bi-lead{gap:8px}#bi-conversion{padding:18px}.bi-ring{width:58px}#bi-kpis{padding:14px 0}#bi-kpis article{padding:0 8px}#bi-kpis span,#bi-kpis small{font-size:11px}#bi-retention{grid-template-columns:repeat(4,minmax(0,1fr))}.bi-tile{padding:8px}.bi-columns{gap:12px}}

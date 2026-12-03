@@ -36,25 +36,46 @@ biSource.onchange = biPeriod.onchange = loadAnalytics;
 
 function ranking(rows, total) {
   return rows.map(([label, count]) => `<div class="bi-rank"><span>${escape(label)}</span><b>${count}</b>
-    <small>${percent(count,total)}</small><meter min="0" max="${total || 1}" value="${count}">${count}</meter></div>`).join('');
+    <small>${percent(count,total)}</small><div class="rank-track"><i style="width:${percent(count,total) === '—' ? '0%' : percent(count,total)}"></i></div></div>`).join('');
+}
+
+function renderTrend(days) {
+  const peak = days.reduce((max,d) => Math.max(max,d.active,d.joined),1);
+  const step = Math.max(1,Math.ceil(peak / 4));
+  const ceiling = step * 4;
+  $('#bi-axis').innerHTML = [4,3,2,1,0].map(t => `<span>${step*t}</span>`).join('');
+  const trend = $('#bi-trend');
+  trend.innerHTML = '<div class="plot-days">' + days.map((d,i) => `<button type="button" class="plot-day" data-index="${i}" aria-label="${d.day}, новые участники ${d.joined}, открывали календарь ${d.active}">
+    <span class="plot-bars"><i style="height:${100*d.joined/ceiling}%"></i><i style="height:${100*d.active/ceiling}%"></i></span>
+    <time datetime="${d.day}">${shortDate(d.day)}</time></button>`).join('') + '</div>';
+  function select(index) {
+    const d = days[index];
+    trend.querySelector('.selected')?.classList.remove('selected');
+    trend.querySelector(`[data-index="${index}"]`).classList.add('selected');
+    $('#bi-detail').textContent = d.day.split('-').reverse().join('.') + '   ·   Новые участники: '+d.joined+'   ·   Открывали календарь: '+d.active;
+  }
+  const pick = event => {
+    const button = event.target.closest('.plot-day');
+    if (button) select(Number(button.dataset.index));
+  };
+  trend.onclick = trend.onfocusin = trend.onpointerover = pick;
+  select(days.length-1);
+  trend.scrollLeft = trend.scrollWidth;
 }
 
 function renderAnalytics(data) {
   const d1 = data.retention[0];
+  const value = percent(data.claimed,data.users);
+  $('#bi-conversion').innerHTML = `<div><span>Конверсия в подарок</span><strong>${value}</strong><small>${data.claimed} из ${data.users} участников забрали подарок</small></div><i class="bi-ring" aria-hidden="true" style="--segment:${data.users ? 360*data.claimed/data.users : 0}deg"></i>`;
   const cards = [
     ['Участники',data.users,'первый вход в бот'],
     ['Открывали календарь',data.calendars,'уникальные участники'],
-    ['Забрали подарок',data.claimed,'хотя бы одно окошко'],
     ['Возврат на D1',percent(d1.returned,d1.eligible),d1.eligible ? d1.returned+' из '+d1.eligible+' участников' : 'пока мало истории']
   ];
-  $('#bi-kpis').innerHTML = cards.map(([label,value,note]) => `<article class="kpi"><span>${label}</span><b>${value}</b><small>${note}</small></article>`).join('');
-  const peak = data.daily.reduce((max,d) => Math.max(max,d.active,d.joined),1);
-  $('#bi-trend').innerHTML = '<div class="bi-days">' + data.daily.map(d => `<div class="bi-day"><div class="bi-pair">
-    <div><small>${d.joined}</small><i style="height:${90*d.joined/peak}px"></i></div>
-    <div><small>${d.active}</small><i style="height:${90*d.active/peak}px"></i></div></div><time datetime="${d.day}" title="${d.day}">${shortDate(d.day)}</time></div>`).join('') + '</div>';
-  $('#bi-trend').scrollLeft = $('#bi-trend').scrollWidth;
-  $('#bi-retention').innerHTML = '<div class="bi-tiles">' + data.retention.map(r => `<div class="bi-tile" style="--fill:${r.eligible ? 8+65*r.returned/r.eligible : 0}%"><small>D${r.day}</small>
-    <b>${percent(r.returned,r.eligible)}</b><span>${r.eligible ? r.returned+' из '+r.eligible : 'Нет данных'}</span></div>`).join('') + '</div>';
+  $('#bi-kpis').innerHTML = cards.map(([label,value,note]) => `<article><span>${label}</span><b>${value}</b><small>${note}</small></article>`).join('');
+  renderTrend(data.daily);
+  $('#bi-retention').innerHTML = data.retention.map(r => `<div class="bi-tile ${r.eligible?'':'unobserved'}" style="--fill:${r.eligible ? 8+65*r.returned/r.eligible : 0}%"><small>День ${r.day}</small>
+    <b>${percent(r.returned,r.eligible)}</b><span>${r.eligible ? r.returned+' из '+r.eligible : 'Нет данных'}</span></div>`).join('');
   $('#bi-sources').innerHTML = ranking(data.sources.map(r=>[sourceTitle(r.source),r.users]),data.users) || '<p>Нет источников</p>';
   $('#bi-funnel').innerHTML = ranking([['Запустили бота',data.users],['Открыли календарь',data.calendars],['Открыли окошко',data.opens],['Забрали подарок',data.claimed]],data.users);
   $('#bi-gifts').innerHTML = data.gifts.map(g=>`<tr><td>${g.day}</td><td>${escape(g.title)}</td><td>${g.opens}</td><td>${g.claims}</td></tr>`).join('');

@@ -31,14 +31,16 @@
 </article>
 </section>
 <section id="tab-analytics" class="tab-panel hidden">
-<header class="section-title"><h1>Аналитика адвента</h1></header>
-<div class="panel bi-filters"><label>Источник первого входа<select id="bi-source"><option value="">Все источники</option></select></label>
+<header class="report-heading"><h1>Аналитика адвента</h1><span>Часовой пояс · Москва</span></header>
+<div class="bi-filters"><label>Источник первого входа<select id="bi-source"><option value="">Все источники</option></select></label>
 <label>Дата первого входа<select id="bi-period"><option value="all">За всё время</option><option value="7">Последние 7 дней</option><option value="30">Последние 30 дней</option></select></label></div>
 <p id="bi-status" role="status"></p><div id="bi-report" hidden>
-<div class="kpi-grid" id="bi-kpis"></div>
-<article class="panel"><h2>Аудитория по дням</h2><p class="bi-key"><i></i>Новые участники <i></i>Открывали календарь</p><div id="bi-trend" class="bi-scroll"></div></article>
-<article class="panel"><h2>Возвращаемость в календарь</h2><p>Доля участников, открывших календарь ровно на указанный день после первого входа в бот. Учитываются только завершённые дни по Москве.</p><div id="bi-retention" class="bi-scroll"></div></article>
-<div class="admin-columns"><article class="panel"><h2>Источники первого входа</h2><div id="bi-sources"></div></article><article class="panel"><h2>Воронка участия</h2><div id="bi-funnel"></div></article></div>
+<div class="bi-lead"><div id="bi-conversion"></div><div id="bi-kpis"></div></div>
+<article class="panel bi-chart"><header><h2>Аудитория по дням</h2><p class="bi-key"><i></i>Новые участники <i></i>Открывали календарь</p></header>
+<div class="plot-layout"><div id="bi-axis" aria-hidden="true"></div><div id="bi-trend" class="bi-scroll"></div></div>
+<div id="bi-detail" aria-live="polite"></div></article>
+<div class="bi-columns"><article class="panel"><h2>Источники первого входа</h2><div id="bi-sources"></div></article><article class="panel"><h2>Воронка участия</h2><div id="bi-funnel"></div></article></div>
+<article class="panel"><h2>Возвращаемость</h2><p>Доля участников, открывших календарь на конкретный день после первого входа. В расчёт входят только завершённые дни.</p><div id="bi-retention"></div></article>
 <article class="panel"><h2>Окошки и подарки</h2><div class="table-scroll"><table><thead><tr><th>День</th><th>Подарок</th><th>Открыли</th><th>Забрали</th></tr></thead><tbody id="bi-gifts"></tbody></table></div></article>
 </div></section>
 <section id="tab-gifts" class="tab-panel hidden"><div class="section-title"><div><span class="section-overline">КОНТЕНТ КАЛЕНДАРЯ</span><h2>Окошки и подарки</h2></div><p>Меняйте тексты, задания, ссылку действия и видимость окошка.</p></div><div class="gift-editor-layout"><div id="gift-list" class="gift-list"></div><form id="gift-form" class="panel gift-form"><input type="hidden" name="day"><span class="section-overline" id="gift-form-label">РЕДАКТОР ОКОШКА</span><h3 id="gift-day-title">Выберите день</h3><div class="form-grid"><label>Название<input name="title" required></label><label>Категория<input name="category"></label><label class="wide">Короткий анонс<textarea name="teaser" rows="2"></textarea></label><label class="wide">Что нужно сделать<textarea name="body" rows="4"></textarea></label><label class="wide">Как получить подарок<select name="task_mode"><option value="text">Написать ответ — выдать сразу</option><option value="review">Прислать ссылку — проверить вручную</option></select></label><label>Подарок или промокод после выполнения<input name="reward"></label><label>Текст кнопки<input name="action_label"></label><label class="wide">Ссылка кнопки<input name="action_url" placeholder="https://..."></label><label>Иконка<input name="icon" maxlength="4"></label><label class="check-label"><input name="active" type="checkbox"> Окошко активно</label></div><button class="primary-button">Сохранить изменения ↗</button></form></div></section>
