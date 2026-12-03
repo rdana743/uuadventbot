@@ -30,3 +30,9 @@ button,a,input,select,textarea{outline-offset:3px} :focus-visible{outline:2px so
 .partner-logos .university-logo{width:108px}
 .login-art{display:flex;align-items:center}
 @media(max-width:900px){.rail .partner-logos{gap:2px}.rail .agency-logo{width:58px}.rail .university-logo{width:68px}.rail .partner-logos span{font-size:12px}}
+
+.school-links p{color:var(--muted);max-width:70ch}
+.school-link-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) auto;gap:12px;align-items:end}
+.school-link-fields label{display:grid;gap:6px;min-width:0}
+.school-link-fields input,.school-link-fields select{width:100%;min-width:0}
+@media(max-width:850px){.school-link-fields{grid-template-columns:minmax(0,1fr)}.school-link-fields button{justify-self:start}}

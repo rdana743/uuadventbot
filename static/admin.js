@@ -145,3 +145,23 @@ setInterval(async()=>{
   if (!key || document.hidden || !summary?.campaigns?.some(c=>c.status==='sending')) return;
   try {summary=await api('/api/admin/summary');renderHistory()} catch {}
 },5000);
+
+const schoolSource = $('#school-source');
+const schoolLink = $('#school-link');
+function updateSchoolLink() {
+  const link = new URL('https://t.me/uuadvent_bot');
+  link.searchParams.set('start', 's-' + schoolSource.value + '_c-advent2026');
+  schoolLink.value = link.href;
+}
+schoolSource.addEventListener('change', updateSchoolLink);
+updateSchoolLink();
+$('#copy-school-link').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(schoolLink.value);
+    toast('Ссылка скопирована');
+  } catch {
+    schoolLink.focus();
+    schoolLink.select();
+    toast('Ссылка выделена. Выберите «Копировать».');
+  }
+});
