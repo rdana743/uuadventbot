@@ -109,6 +109,8 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS submissions(
             user_id INTEGER REFERENCES users(id), day INTEGER REFERENCES gifts(day),
             answer TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(user_id,day))""")
+        if "submitted_at" not in {row["name"] for row in db.execute("PRAGMA table_info(submissions)")}:
+            db.execute("ALTER TABLE submissions ADD COLUMN submitted_at TEXT")
         db.execute("""CREATE TABLE IF NOT EXISTS mailing_jobs(
             campaign_id INTEGER REFERENCES campaigns(id), chat_id TEXT, status TEXT DEFAULT 'queued',
             PRIMARY KEY(campaign_id,chat_id))""")
@@ -161,6 +163,21 @@ def day_state(db, user_row):
     if today < start: available = 1
     else: available = min(int(cfg["campaign_days"]), (today - max(start,user_start)).days + 1)
     return available
+
+def overview(db):
+    cfg = settings(db)
+    today = now_msk().date()
+    start = date.fromisoformat(cfg["campaign_start"])
+    first = db.execute("SELECT title,body,reward,active FROM gifts WHERE day=1").fetchone()
+    upcoming = db.execute("SELECT min(day) FROM gifts WHERE active=1 AND day BETWEEN 2 AND ?",
+                          (int(cfg["campaign_days"]),)).fetchone()[0]
+    next_date = max(start,today) + timedelta(days=upcoming-1) if upcoming else None
+    queue = db.execute("""SELECT count(*) AS pending,
+        CASE WHEN count(submitted_at)=count(*) THEN min(submitted_at) END AS oldest
+        FROM submissions WHERE status='pending'""").fetchone()
+    return {"first":dict(first) if first else None,"early":today<start,
+            "next_day":upcoming,"next_date":next_date.isoformat() if next_date else None,
+            "queue":dict(queue)}
 
 def create_or_touch_user(db, telegram_user, start_param):
     cfg = settings(db); now = now_msk(); start = date.fromisoformat(cfg["campaign_start"])
@@ -319,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("view")==["dashboard"]:
-                    return self.json({"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
+                    return self.json({"overview":overview(db),"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                 events={r[0]:r[1] for r in db.execute("SELECT event,COUNT(*) FROM events GROUP BY event")}
                 funnel=[{"step":"Запустили бота","value":user_count},{"step":"Открыли календарь","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='calendar_view'").fetchone()[0]},{"step":"Открыли подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='gift_open'").fetchone()[0]},{"step":"Забрали подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM claims").fetchone()[0]}]
@@ -393,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
                 if gift["task_mode"]=="review":
                     if not valid_link(answer.strip()): return self.json({"error":"Введи HTTPS-ссылку на работу"},400)
                     status="pending"
-                db.execute("INSERT OR REPLACE INTO submissions VALUES(?,?,?,?)",(uid,day,answer.strip(),status))
+                db.execute("INSERT OR REPLACE INTO submissions(user_id,day,answer,status,submitted_at) VALUES(?,?,?,?,?)",(uid,day,answer.strip(),status,iso_now()))
                 if status=="approved": grant_reward(db,uid,day)
                 return self.json({"status":status})
             if path=="/api/admin/review":

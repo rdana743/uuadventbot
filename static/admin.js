@@ -4,16 +4,38 @@ const api=async(path,method='GET',data)=>{let r=await fetch(new URL(path.replace
 function showPanel(){ $('#login-view').classList.add('hidden');$('#dashboard').classList.remove('hidden');loadAll(); }
 $('#login-form').onsubmit=async e=>{e.preventDefault();key=$('#admin-key').value;try{await api('/api/admin/summary?view=dashboard');localStorage.setItem('advent-admin-key',key);showPanel()}catch(err){toast(err.message)}};
 $('#logout').onclick=()=>{localStorage.removeItem('advent-admin-key');key='';$('#admin-key').value='';$('#dashboard').classList.add('hidden');$('#login-view').classList.remove('hidden')};
-function setTab(tab){$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+tab).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings')loadSources();if(tab==='audience')loadUsers();if(tab==='gifts')loadGifts()}
+function setTab(tab, giftDay){$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+tab).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings')loadSources();if(tab==='audience')loadUsers();if(tab==='gifts')loadGifts(giftDay)}
 $$('.admin-nav button,.crm-sidebar button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('#new-mailing').onclick=()=>setTab('mailings');
 async function loadAll(){try{summary=await api('/api/admin/summary?view=dashboard');renderSummary();cfg=(await api('/api/admin/gifts')).settings;fillSettings();renderHistory();}catch(e){toast(e.message)}}
 function renderSummary(){
+  renderOverview(summary.overview);
   $('#bot-status').textContent=summary.telegram_configured?'Telegram Bot API подключён':'Токен не настроен: рассылки сохранятся как черновики';
   renderHistory();
 }
+function renderOverview({first,early,next_day,next_date,queue}) {
+  const available = !!first?.active;
+  $('#ops-title').textContent = available ? first.title : 'Первое окошко скрыто';
+  $('#ops-task').textContent = available ? first.body : '';
+  $('#ops-prize').hidden = !available || !first.reward;
+  $('#ops-prize strong').textContent = available ? first.reward : '';
+  const schedule = [];
+  if (early && available) schedule.push('Первое окошко уже доступно.');
+  if (next_date) {
+    const date = new Date(next_date+'T00:00:00+03:00').toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long'});
+    schedule.push('Окошко '+next_day+' откроется '+date+' в 00:00 МСК.');
+  }
+  $('#ops-schedule').textContent = schedule.join(' ');
+  $('#ops-edit').disabled = !first;
+  $('#ops-count').textContent = queue.pending;
+  $('#ops-oldest').textContent = !queue.pending ? 'Все работы проверены' : queue.oldest
+    ? 'Самая ранняя работа — '+new Date(queue.oldest).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+' МСК'
+    : 'Время поступления ранних работ не записывалось.';
+}
+$('#ops-edit').onclick = () => setTab('gifts',1);
+$('#ops-review').onclick = () => setTab('reviews');
 function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${escape(c.body)}</p><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
-async function loadGifts(){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(!$('#gift-form [name=day]').value&&gifts.length)editGift(gifts[0].day)}catch(e){toast(e.message)}}
+async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(giftDay)editGift(giftDay);else if(!$('#gift-form [name=day]').value&&gifts.length)editGift(gifts[0].day)}catch(e){toast(e.message)}}
 function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 $('#gift-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,g={};for(let n of ['day','title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])g[n]=f.elements[n].value;g.day=+g.day;g.active=f.elements.active.checked;try{await api('/api/admin/gifts','POST',{gift:g});toast('Подарок сохранён');await loadGifts();summary=await api('/api/admin/summary?view=dashboard');renderSummary()}catch(err){toast(err.message)}};
 async function loadUsers(){try{let d=await api('/api/admin/users');window.userRows=d.users;renderUsers()}catch(e){toast(e.message)}}

@@ -9,8 +9,16 @@
 <div id="dashboard" class="hidden"><aside class="rail"><header><div class="partner-logos"><img class="agency-logo" src="art/huma-logo.webp" alt="HUMA"><span aria-hidden="true">×</span><img class="university-logo" src="art/uu-logo-white.png" alt="Universal University"></div><small>Панель адвента</small></header>
 <nav class="admin-nav" aria-label="Разделы панели"><button data-tab="overview" class="active"><i aria-hidden="true">◴</i>Обзор</button><button data-tab="analytics"><i aria-hidden="true">▥</i>Аналитика</button><button data-tab="gifts" class=""><i aria-hidden="true">▦</i>Окошки</button><button data-tab="reviews" class=""><i aria-hidden="true">✓</i>Проверка работ</button><button data-tab="audience" class=""><i aria-hidden="true">◎</i>Аудитория</button><button data-tab="mailings" class=""><i aria-hidden="true">↗</i>Рассылки</button><button data-tab="flow" class=""><i aria-hidden="true">⑂</i>Сценарий бота</button><button data-tab="settings" class=""><i aria-hidden="true">⚙</i>Настройки</button></nav><div class="rail-foot"><a href="./" target="_blank" rel="noopener">Открыть mini-app ↗</a><button id="logout">Выйти</button></div></aside>
 <div class="workspace"><header class="workspace-bar"><span>universal.university <em>/</em> Адвент</span><button id="new-mailing" class="primary-button">＋ Рассылка</button></header>
-<section id="tab-overview" class="tab-panel"><div class="overview-cover"><span>Universal University</span><h1>Обзор адвента</h1><p>Участники, задания и подарки</p><img src="art/04.webp" alt=""></div><article class="panel school-links">
-  <h2>Ссылки для школ</h2>
+<section id="tab-overview" class="tab-panel"><header class="report-heading"><h1>Сегодня в адвенте</h1></header>
+<div class="ops-grid">
+<article class="ops-preview"><img src="art/01.webp" alt=""><div class="ops-copy">
+<span class="section-overline">Окошко 01 · Для нового участника</span>
+<h2 id="ops-title">Загружаем окошко…</h2><p id="ops-task"></p>
+<div id="ops-prize" hidden><small>Подарок за задание</small><strong></strong></div>
+<p id="ops-schedule"></p><button id="ops-edit" disabled>Редактировать окошко ↗</button></div></article>
+<article class="panel ops-queue"><h2>На проверке</h2><b id="ops-count">—</b><p id="ops-oldest">Загружаем очередь…</p><button id="ops-review" class="primary-button">Проверить работы →</button></article></div>
+<article class="panel school-links">
+  <h2>Пригласить от школы</h2>
   <p>Выберите школу и поделитесь ссылкой. Когда новый участник нажмёт «Старт», бот сохранит школу как источник первого входа.</p>
   <div class="school-link-fields">
     <label>Школа<select id="school-source">
