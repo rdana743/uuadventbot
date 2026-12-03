@@ -2,6 +2,8 @@
 """Telegram Advent mini app and lightweight admin API (stdlib only)."""
 from __future__ import annotations
 
+from advent_analytics import report as analytics_report
+
 import hashlib
 import hmac
 import json
@@ -284,6 +286,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self): self.json({"ok":True})
     def do_GET(self):
         path=self.route_path()
+        if path=="/api/admin/analytics":
+            if not self.admin(): return self.json({"error":"Unauthorized"},401)
+            params=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
+            period=params.get("period",["all"])[0]
+            if period not in ("all","7","30"): return self.json({"error":"Некорректный период"},400)
+            with connect() as db:
+                db.execute("BEGIN")
+                result=analytics_report(db,params.get("source",[None])[0],period,now_msk().date())
+            return self.json(result)
         with DB_LOCK, connect() as db:
             if path=="/api/health": return self.json({"ok":True,"telegram_configured":bool(BOT_TOKEN)})
             if path=="/api/me":
@@ -307,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
             if path=="/api/admin/summary":
                 if not self.admin(): return self.json({"error":"Unauthorized"},401)
+                if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("view")==["dashboard"]:
+                    return self.json({"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                 events={r[0]:r[1] for r in db.execute("SELECT event,COUNT(*) FROM events GROUP BY event")}
                 funnel=[{"step":"Запустили бота","value":user_count},{"step":"Открыли календарь","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='calendar_view'").fetchone()[0]},{"step":"Открыли подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='gift_open'").fetchone()[0]},{"step":"Забрали подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM claims").fetchone()[0]}]
