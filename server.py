@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from contextlib import closing, contextmanager
 from datetime import datetime, date, time as dtime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,11 +49,13 @@ SEED_GIFTS = [
     ("Финальное окошко — твой маршрут", "Все школы", "Собери из открытий свой следующий шаг.", "Выбери одно направление, которое хочется исследовать дальше.", "Подарок от Universal University", "Посмотреть программы", "", "↗"),
 ]
 
+@contextmanager
 def connect():
-    con = sqlite3.connect(DB_PATH, timeout=15)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys=ON")
-    return con
+    with closing(sqlite3.connect(DB_PATH, timeout=15)) as con:
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys=ON")
+        with con:
+            yield con
 
 DEFAULT_FLOW = [{"text": "Привет! Это творческий адвент Universal University. За каждым окошком — небольшое задание или подарок.\n\nПервое окошко уже открыто! Второе появится не раньше 16 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nЗагляни в свой календарь ↓", "button": "Открыть мой адвент"}]
 
