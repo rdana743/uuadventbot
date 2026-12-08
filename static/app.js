@@ -143,44 +143,92 @@ function useTelegramLink(id, open) {
 }
 useTelegramLink('wish-choose', tg?.openLink);
 const inviteSheet = $('#invite-sheet');
-const inviteStyle = $('#invite-style');
+const styles = $('#invite-styles');
 const inviteSend = $('#invite-send');
 const fallback = $('#invite-fallback');
-let invites;
-function previewInvite() {
-  const invite = invites[inviteStyle.value];
+const statusLine = $('#invite-status');
+const attributedBot = 'https://t.me/uuadvent_bot?start=s-sharing_c-advent2026';
+let invites, preparedId, revision = 0;
+const prepared = new Map();
+
+function plainInvite() {
+  preparedId = null;
+  fallback.hidden = false;
+  statusLine.textContent = 'В сообщении будет текст и ссылка на бота.';
+}
+
+async function previewInvite(style) {
+  const request = ++revision;
+  const invite = invites[style];
   $('#invite-text').textContent = invite.text;
   $('#invite-link').textContent = invite.link;
-  fallback.href = 'https://t.me/uuadvent_bot?start=wishinvite-' + inviteStyle.value;
-  fallback.hidden = !!(tg?.initData && tg?.isVersionAtLeast?.('8.0') && tg.shareMessage);
-  inviteSend.hidden = !fallback.hidden;
-  $('#invite-status').textContent = fallback.hidden ? '' : 'Открой бота и перешли готовое сообщение другу.';
+  fallback.href = 'https://t.me/uuadvent_bot?start=wishinvite-' + style;
+  const share = new URL('https://t.me/share/url');
+  share.searchParams.set('url', attributedBot);
+  share.searchParams.set('text', invite.text);
+  inviteSend.href = share.href;
+  plainInvite();
+  if (!tg?.initData || !tg?.isVersionAtLeast?.('8.0') || !tg.shareMessage) return;
+  const cached = prepared.get(style);
+  if (cached && cached.until > Date.now()) {
+    preparedId = cached.id;
+  } else {
+    try {
+      const result = await api('wishlist/invite',{style});
+      if (!result.id) return;
+      prepared.set(style,{id:result.id,until:Date.now()+60000});
+      if (revision !== request) return;
+      preparedId = result.id;
+    } catch { return; }
+  }
+  fallback.hidden = true;
+  statusLine.textContent = '';
 }
+
 $('#wish-share').onclick = async () => {
   try {
     if (!invites) {
       const response = await fetch(new URL('wish-invites.json',document.baseURI));
       if (!response.ok) throw Error();
       invites = await response.json();
-      inviteStyle.replaceChildren(...Object.entries(invites).map(([id,item])=>new Option(item.label,id)));
+      for (const [value,invite] of Object.entries(invites)) {
+        const label = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'invite-tone';
+        radio.value = value;
+        radio.checked = !styles.children.length;
+        const caption = document.createElement('span');
+        caption.textContent = invite.label;
+        label.append(radio,caption);
+        styles.append(label);
+      }
     }
-    previewInvite();
-    inviteSheet.showModal();
+    if (!inviteSheet.open) inviteSheet.showModal();
+    previewInvite(styles.querySelector(':checked').value);
   } catch {
     $('#toast').textContent = 'Не удалось открыть приглашения. Попробуй ещё раз.';
     setTimeout(()=>$('#toast').textContent='',3000);
   }
 };
-inviteStyle.onchange = previewInvite;
+styles.onchange = event => previewInvite(event.target.value);
 $('#invite-close').onclick = () => inviteSheet.close();
 useTelegramLink('invite-fallback', tg?.openTelegramLink);
-inviteSend.onclick = async () => {
-  inviteStyle.disabled = inviteSend.disabled = true;
-  try {
-    const {id} = await api('wishlist/invite',{style:inviteStyle.value});
-    if (inviteSheet.open) tg.shareMessage(id,sent=>{if(sent && inviteSheet.open)inviteSheet.close()});
-  } catch {
-    $('#invite-status').textContent = 'Можно попробовать ещё раз или переслать приглашение из бота.';
-    fallback.hidden = false;
-  } finally { inviteStyle.disabled = inviteSend.disabled = false; }
+inviteSend.onclick = event => {
+  if (preparedId) {
+    try {
+      tg.shareMessage(preparedId,sent=>{
+        if (sent && inviteSheet.open) inviteSheet.close();
+        else if (!sent) plainInvite();
+      });
+      event.preventDefault();
+      return;
+    } catch { plainInvite(); }
+  }
+  if (tg?.openTelegramLink && tg.initData) {
+    try {
+      tg.openTelegramLink(inviteSend.href);
+      event.preventDefault();
+    } catch { /* The anchor opens Telegram's share URL directly. */ }
+  }
 };

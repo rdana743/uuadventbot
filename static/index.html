@@ -22,8 +22,8 @@
 </main><dialog id="sheet" aria-labelledby="modal-title"><article><button class="close" aria-label="Закрыть">×</button><div class="cover"><img id="sheet-art" alt=""><small id="modal-category"></small><b id="modal-day"></b></div><section><h2 id="modal-title"></h2><p id="modal-teaser"></p><div id="task"><small>ЗАДАНИЕ</small><p id="modal-body"></p></div><label id="response-wrap"><span id="response-label"></span><textarea rows="3" maxlength="2000" id="task-answer"></textarea></label><div id="reward-wrap"><small>ТВОЙ ПОДАРОК</small><strong id="modal-reward"></strong></div><p id="claim-note" role="status"></p><button id="gift-action" class="primary"></button></section></article></dialog>
 <dialog id="invite-sheet" aria-labelledby="invite-title"><section>
 <button type="button" class="close" id="invite-close" aria-label="Закрыть">×</button>
-<h2 id="invite-title">Пригласить друга</h2><label>Текст приглашения<select id="invite-style"></select></label>
+<h2 id="invite-title">Пригласить друга</h2><fieldset class="invite-styles"><legend>Текст приглашения</legend><div id="invite-styles"></div></fieldset>
 <div class="invite-preview"><p id="invite-text"></p><strong id="invite-link"></strong></div>
-<p id="invite-status" role="status"></p><button class="primary" id="invite-send">Выбрать чат</button>
-<a id="invite-fallback" hidden>Получить текст в боте для пересылки</a></section></dialog>
+<p id="invite-status" role="status"></p><a class="invite-cta" id="invite-send" href="https://t.me/share/url">Выбрать чат <span aria-hidden="true">↗</span></a>
+<a id="invite-fallback" hidden>Переслать из бота со ссылкой внутри текста</a></section></dialog>
 <div id="toast" role="status"></div><script src="app.js"></script></body></html>
