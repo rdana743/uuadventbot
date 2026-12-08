@@ -128,3 +128,18 @@ function scheduleMidnight(){
   setTimeout(()=>{refresh();scheduleMidnight()},day-(now+offset)%day+200);
 }
 scheduleMidnight();
+
+function useTelegramLink(id, open) {
+  const link = document.getElementById(id);
+  link.addEventListener('click', event => {
+    if (!tg?.initData || !open) return;
+    try {
+      open.call(tg, link.href);
+      event.preventDefault();
+    } catch {
+      // Older clients can follow the ordinary HTTPS link.
+    }
+  });
+}
+useTelegramLink('wish-choose', tg?.openLink);
+useTelegramLink('wish-share', tg?.openTelegramLink);
