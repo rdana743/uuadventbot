@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from advent_analytics import report as analytics_report
 
+import admin_access
 import hashlib
 import hmac
 import json
@@ -74,6 +75,7 @@ def valid_flow(steps):
 
 def init_db():
     with DB_LOCK, connect() as db:
+        admin_access.initialize(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gifts (
@@ -283,10 +285,24 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "AdventMiniApp/1.0"
     def log_message(self, fmt, *args): print(f"[{self.log_date_time_string()}] {fmt % args}")
     def json(self, data, status=200):
+        if getattr(self,"actor",None) and hasattr(self,"audit_db"):
+            db=self.audit_db
+            if status>=400: db.rollback()
+            db.execute("INSERT INTO panel_audit(at,actor,method,action,detail,status) VALUES(?,?,?,?,?,?)",
+                       (iso_now(),self.actor["name"],self.command,self.route_path().rsplit("/",1)[-1],
+                        getattr(self,"audit_detail",""),status))
+            db.commit()
         raw=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8"); self.send_header("Content-Length",str(len(raw))); self.send_header("Cache-Control","no-store"); self.send_header("Access-Control-Allow-Origin","*"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-Admin-Key, X-Telegram-Init-Data"); self.send_header("Access-Control-Allow-Methods","GET, POST, PUT, OPTIONS"); self.end_headers(); self.wfile.write(raw)
     def body(self):
         size=int(self.headers.get("Content-Length","0")); return json.loads(self.rfile.read(size) or b"{}")
-    def admin(self): return hmac.compare_digest(self.headers.get("X-Admin-Key",""),ADMIN_KEY)
+    def admin(self,db):
+        self.audit_db=db
+        self.session_token=self.headers.get("Authorization","").removeprefix("Bearer ")
+        self.actor=admin_access.identify(db,self.session_token) if self.session_token else None
+        legacy=self.headers.get("X-Admin-Key","")
+        if not self.actor and legacy and hmac.compare_digest(legacy.encode(),ADMIN_KEY.encode()):
+            self.actor=admin_access.OWNER
+        return bool(self.actor)
     def route_path(self):
         path=urllib.parse.urlparse(self.path).path
         if not BASE_PATH:return path
@@ -303,16 +319,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self): self.json({"ok":True})
     def do_GET(self):
         path=self.route_path()
-        if path=="/api/admin/analytics":
-            if not self.admin(): return self.json({"error":"Unauthorized"},401)
-            params=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
-            period=params.get("period",["all"])[0]
-            if period not in ("all","7","30"): return self.json({"error":"Некорректный период"},400)
-            with connect() as db:
-                db.execute("BEGIN")
-                result=analytics_report(db,params.get("source",[None])[0],period,now_msk().date())
-            return self.json(result)
         with DB_LOCK, connect() as db:
+            if path.startswith("/api/admin/"):
+                if not self.admin(db): return self.json({"error":"Войдите в панель"},401)
+                if path in ("/api/admin/accounts","/api/admin/audit") and not self.actor["owner"]:
+                    return self.json({"error":"Доступно только владельцу"},403)
+            if path=="/api/admin/session": return self.json(self.actor)
+            if path=="/api/admin/accounts":
+                return self.json({"accounts":[admin_access.OWNER]+[{"name":r[0],"owner":False} for r in db.execute("SELECT name FROM panel_accounts ORDER BY login")]})
+            if path=="/api/admin/audit":
+                before=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("before",["0"])[0]
+                if not before.isascii() or not before.isdigit() or len(before)>18:
+                    return self.json({"error":"Некорректная страница"},400)
+                rows=db.execute("SELECT * FROM panel_audit WHERE ?=0 OR id<? ORDER BY id DESC LIMIT 51",(int(before),int(before))).fetchall()
+                return self.json({"items":[dict(r) for r in rows[:50]],"more":len(rows)>50})
+            if path=="/api/admin/analytics":
+                params=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
+                period=params.get("period",["all"])[0]
+                if period not in ("all","7","30"): return self.json({"error":"Некорректный период"},400)
+                return self.json(analytics_report(db,params.get("source",[None])[0],period,now_msk().date()))
             if path=="/api/health": return self.json({"ok":True,"telegram_configured":bool(BOT_TOKEN)})
             if path=="/api/me":
                 user=self.user(db)
@@ -323,18 +348,14 @@ class Handler(BaseHTTPRequestHandler):
                 statuses=dict(db.execute("SELECT day,status FROM submissions WHERE user_id=?",(user["id"],)))
                 return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
             if path=="/api/admin/flow":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 return self.json({"steps":read_flow(db)})
             if path=="/api/admin/submissions":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 rows=db.execute("""SELECT s.*,u.first_name FROM submissions s JOIN users u ON u.id=s.user_id
                                    WHERE status='pending' ORDER BY s.rowid LIMIT 100""")
                 return self.json({"items":[dict(row) for row in rows]})
             if path=="/api/admin/mailing-sources":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 return self.json({"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
             if path=="/api/admin/summary":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("view")==["dashboard"]:
                     return self.json({"overview":overview(db),"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -345,11 +366,9 @@ class Handler(BaseHTTPRequestHandler):
                 giftstats=[dict(r) for r in db.execute("SELECT g.day,g.title,COUNT(DISTINCT CASE WHEN e.event='gift_open' THEN e.user_id END) AS opens,COUNT(DISTINCT c.user_id) AS claims FROM gifts g LEFT JOIN events e ON e.day=g.day LEFT JOIN claims c ON c.day=g.day GROUP BY g.day ORDER BY g.day")]
                 return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
             if path=="/api/admin/users":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 rows=[dict(r) for r in db.execute("SELECT id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param FROM users ORDER BY id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 return self.json({"gifts":[dict(r) for r in db.execute("SELECT * FROM gifts ORDER BY day")],"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
@@ -390,6 +409,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"method":"sendMessage","chat_id":chat["id"],"text":step["text"],"reply_markup":markup})
         data=self.body()
         with DB_LOCK, connect() as db:
+            if path=="/api/admin/login":
+                result=admin_access.login(db,data.get("name",""),data.get("password"),ADMIN_KEY)
+                if not result: return self.json({"error":"Неверное имя или пароль"},401)
+                token,self.actor=result
+                self.audit_db=db
+                return self.json({"token":token,"account":self.actor})
+            if path.startswith("/api/admin/") and not self.admin(db):
+                return self.json({"error":"Войдите в панель"},401)
+            if path in ("/api/admin/navigation","/api/admin/copy"):
+                sections={"overview":"Обзор","analytics":"Аналитика","gifts":"Окошки","reviews":"Проверка работ",
+                          "audience":"Аудитория","mailings":"Рассылки","flow":"Сценарий","settings":"Настройки","access":"Доступ"}
+                self.audit_detail=sections.get(str(data.get("section")),"") if path.endswith("navigation") else str(data.get("school",""))[:40]
+                return self.json({"ok":True})
+            if path=="/api/admin/logout":
+                db.execute("DELETE FROM panel_sessions WHERE token=?",(admin_access.token_hash(self.session_token),))
+                return self.json({"ok":True})
+            if path=="/api/admin/accounts":
+                if not self.actor["owner"]: return self.json({"error":"Доступно только владельцу"},403)
+                try: self.audit_detail=admin_access.create_account(db,data.get("name"),data.get("password"))
+                except ValueError as exc: return self.json({"error":str(exc)},400)
+                return self.json({"ok":True},201)
+
             if path=="/api/tasks/submit":
                 user=self.user(db)
                 if not user: return self.json({"error":"Открой календарь в Telegram"},401)
@@ -414,10 +455,10 @@ class Handler(BaseHTTPRequestHandler):
                 if status=="approved": grant_reward(db,uid,day)
                 return self.json({"status":status})
             if path=="/api/admin/review":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 status=data.get("status")
                 if status not in ("approved","retry"): return self.json({"error":"Некорректное решение"},400)
                 uid,day=data.get("user_id"),data.get("day")
+                self.audit_detail=f"Работа участника {uid}, день {day}: {status}"
                 changed=db.execute("UPDATE submissions SET status=? WHERE user_id=? AND day=? AND status='pending' AND answer=?",
                                    (status,uid,day,data.get("answer"))).rowcount
                 if not changed: return self.json({"error":"Заявка уже изменилась"},409)
@@ -440,8 +481,8 @@ class Handler(BaseHTTPRequestHandler):
                 else: track(db,user["id"],event,day,data.get("details"))
                 return self.json({"ok":True})
             if path=="/api/admin/gifts":
-                if not self.admin():return self.json({"error":"Unauthorized"},401)
                 gift=data.get("gift",{}); day=int(gift.get("day",0))
+                self.audit_detail=f"День {day}"
                 if day<1:return self.json({"error":"Некорректный номер дня"},400)
                 mode=gift.get("task_mode","text")
                 if mode not in ("text","review") or not gift.get("body","").strip() or not gift.get("reward","").strip():
@@ -454,13 +495,12 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("UPDATE gifts SET task_mode=? WHERE day=?",(mode,day))
                 return self.json({"ok":True})
             if path=="/api/admin/flow":
-                if not self.admin(): return self.json({"error":"Unauthorized"},401)
                 steps=data.get("steps")
                 if not valid_flow(steps): return self.json({"error":"Нужно от 1 до 12 шагов с текстом и кнопкой. Название кнопки не может начинаться с /."},400)
                 db.execute("INSERT OR REPLACE INTO bot_flow VALUES(1,?)",(json.dumps(steps,ensure_ascii=False),))
                 return self.json({"ok":True})
             if path=="/api/admin/settings":
-                if not self.admin():return self.json({"error":"Unauthorized"},401)
+                self.audit_detail=", ".join(k for k in data if k in ("campaign_start","campaign_days","brand","welcome_title","welcome_text"))
                 for k,v in data.items():
                     if k in ("campaign_start","campaign_days","brand","welcome_title","welcome_text"):
                         if k=="campaign_start":date.fromisoformat(str(v))
@@ -468,7 +508,6 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
                 return self.json({"ok":True})
             if path in ("/api/admin/broadcast","/api/admin/broadcast-preview"):
-                if not self.admin():return self.json({"error":"Unauthorized"},401)
                 title=str(data.get("title", "")).strip(); message=str(data.get("message", "")).strip(); audience=data.get("audience","all")
                 sources=data.get("sources")
                 try: selection,params=mailing_selection(audience,sources)
@@ -489,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id) VALUES(?,?)",((campaign_id,chat) for chat in recipients))
                 if not recipients:
                     db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
-                db.commit()
+                self.audit_detail=f"Кампания №{campaign_id}, получателей: {len(recipients)}"
                 return self.json({"ok":True,"mode":"queued","recipients":len(recipients),"campaign_id":campaign_id})
 
         self.json({"error":"Not found"},404)

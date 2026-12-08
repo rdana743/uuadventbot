@@ -1,10 +1,29 @@
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let key=localStorage.getItem('advent-admin-key')||'',summary=null,gifts=[],cfg={};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let key=sessionStorage.getItem('panel-session')||'',summary=null,gifts=[],cfg={};
 const toast=m=>{let e=$('#admin-toast');e.textContent=m;e.classList.add('show');clearTimeout(window.at);window.at=setTimeout(()=>e.classList.remove('show'),2800)};
-const api=async(path,method='GET',data)=>{let r=await fetch(new URL(path.replace(/^\//,''),document.baseURI),{method,headers:{'Content-Type':'application/json','X-Admin-Key':key},...(data?{body:JSON.stringify(data)}:{})});let d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка запроса');return d};
-function showPanel(){ $('#login-view').classList.add('hidden');$('#dashboard').classList.remove('hidden');loadAll(); }
-$('#login-form').onsubmit=async e=>{e.preventDefault();key=$('#admin-key').value;try{await api('/api/admin/summary?view=dashboard');localStorage.setItem('advent-admin-key',key);showPanel()}catch(err){toast(err.message)}};
-$('#logout').onclick=()=>{localStorage.removeItem('advent-admin-key');key='';$('#admin-key').value='';$('#dashboard').classList.add('hidden');$('#login-view').classList.remove('hidden')};
-function setTab(tab, giftDay){$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+tab).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings')loadSources();if(tab==='audience')loadUsers();if(tab==='gifts')loadGifts(giftDay)}
+const api=async(path,method='GET',data)=>{let r=await fetch(new URL(path.replace(/^\//,''),document.baseURI),{method,headers:{'Content-Type':'application/json','Authorization':key?'Bearer '+key:''},...(data?{body:JSON.stringify(data)}:{})});let d=await r.json();if(r.status===401 && key && path!=='/api/admin/login'){key='';sessionStorage.removeItem('panel-session');location.reload()}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d};
+function showPanel(account){
+  $('#signed-as').textContent=account.name+' · '+(account.owner?'Владелец':'Сотрудник');
+  $('#access-nav').hidden=!account.owner;
+  $('#login-view').classList.add('hidden');
+  $('#dashboard').classList.remove('hidden');
+  setTab('overview');
+}
+async function signIn(name,password){
+  const result=await api('/api/admin/login','POST',{name,password});
+  key=result.token;
+  sessionStorage.setItem('panel-session',key);
+  $('#admin-key').value='';
+  showPanel(result.account);
+}
+$('#login-form').onsubmit=async e=>{
+  e.preventDefault();
+  try{await signIn($('#account-login').value,$('#admin-key').value)}catch(err){toast(err.message)}
+};
+$('#logout').onclick=async()=>{
+  try{await api('/api/admin/logout','POST',{});sessionStorage.removeItem('panel-session');location.reload()}
+  catch(err){toast(err.message)}
+};
+function setTab(tab, giftDay){api('/api/admin/navigation','POST',{section:tab}).catch(e=>toast(e.message));$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+tab).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='access')loadAccess();if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings')loadSources();if(tab==='audience')loadUsers();if(tab==='gifts')loadGifts(giftDay)}
 $$('.admin-nav button,.crm-sidebar button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('#new-mailing').onclick=()=>setTab('mailings');
 async function loadAll(){try{summary=await api('/api/admin/summary?view=dashboard');renderSummary();cfg=(await api('/api/admin/gifts')).settings;fillSettings();renderHistory();}catch(e){toast(e.message)}}
 function renderSummary(){
@@ -99,7 +118,7 @@ mailingForm.onsubmit=async event=>{
   }catch(error){toast(error.message)}finally{submitting=false;previewAudience()}
 };
 function escape(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-if(key){$('#admin-key').value=key;api('/api/admin/summary?view=dashboard').then(showPanel).catch(()=>localStorage.removeItem('advent-admin-key'))}
+
 
 const flowForm = $('#flow-form');
 let flowReady = false;
@@ -180,9 +199,60 @@ $('#copy-school-link').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(schoolLink.value);
     toast('Ссылка скопирована');
+    api('/api/admin/copy','POST',{school:schoolSource.value}).catch(e=>toast(e.message));
   } catch {
     schoolLink.focus();
     schoolLink.select();
     toast('Ссылка выделена. Выберите «Копировать».');
   }
 });
+
+const auditNames={
+  login:'Вход',logout:'Выход',session:'Открытие панели',summary:'Обзор',analytics:'Аналитика',
+  submissions:'Очередь работ','mailing-sources':'Источники рассылок',users:'Аудитория',
+  gifts:'Окошки',flow:'Сценарий бота',settings:'Настройки',review:'Проверка работы',
+  broadcast:'Рассылка','broadcast-preview':'Расчёт аудитории',accounts:'Аккаунты',audit:'Журнал',
+  navigation:'Переход в раздел',copy:'Копирование школьной ссылки'
+};
+let auditCursor=0;
+async function loadAudit(append=false){
+  const result=await api('/api/admin/audit?before='+(append?auditCursor:0));
+  const list=$('#audit-list');
+  if(!append)list.replaceChildren();
+  for(const entry of result.items){
+    const row=list.insertRow();
+    const verb=entry.method==='GET'?'Просмотр · ':['flow','settings','gifts'].includes(entry.action)?'Изменение · ':entry.action==='accounts'?'Создание · ':'';
+    for(const text of [new Date(entry.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}),entry.actor,
+      verb+(auditNames[entry.action]||entry.action)+(entry.detail?' · '+entry.detail:''),entry.status<400?'Успешно':'Ошибка '+entry.status]){
+      row.insertCell().textContent=text;
+    }
+    auditCursor=entry.id;
+  }
+  $('#audit-more').hidden=!result.more;
+}
+async function loadAccess(){
+  try{
+    const {accounts}=await api('/api/admin/accounts');
+    $('#account-list').replaceChildren(...accounts.map(a=>{
+      const li=document.createElement('li');li.textContent=a.name+' · '+(a.owner?'Владелец':'Сотрудник');return li;
+    }));
+    await loadAudit();
+  }catch(error){toast(error.message)}
+}
+$('#account-create').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget;
+  try{await api('/api/admin/accounts','POST',Object.fromEntries(new FormData(form)));form.reset();toast('Аккаунт создан');await loadAccess()}
+  catch(error){toast(error.message)}
+};
+$('#audit-refresh').onclick=()=>loadAudit().catch(e=>toast(e.message));
+$('#audit-more').onclick=()=>loadAudit(true).catch(e=>toast(e.message));
+
+async function restoreLogin(){
+  const old=localStorage.getItem('advent-admin-key');
+  localStorage.removeItem('advent-admin-key');
+  try{
+    if(key)showPanel(await api('/api/admin/session'));
+    else if(old)await signIn('',old);
+  }catch{sessionStorage.removeItem('panel-session');key=''}
+}
+restoreLogin();

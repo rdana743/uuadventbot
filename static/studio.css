@@ -80,3 +80,10 @@ button,a,input,select,textarea{outline-offset:3px} :focus-visible{outline:2px so
 .ops-queue{display:flex;flex-direction:column;align-items:flex-start;margin:0;background:#f0f4e9}
 .ops-queue h2{margin:0}.ops-queue>b{font-size:clamp(44px,6vw,80px);letter-spacing:-.07em;line-height:1.2}.ops-queue p{color:#515c50}.ops-queue button{margin-top:auto}
 @media(max-width:760px){.ops-grid{grid-template-columns:minmax(0,1fr)}.ops-copy{max-width:92%}.ops-preview:before{background:linear-gradient(90deg,#191b1bf7 50%,#191b1bc9)}}
+
+#signed-as{margin-left:auto;font-size:13px;color:#516058;overflow-wrap:anywhere}
+#account-create{display:grid;gap:12px}
+#account-list{padding-left:18px;overflow-wrap:anywhere}
+#account-list li{margin:8px 0}
+#tab-access .table-scroll{margin-bottom:14px}
+@media(max-width:600px){.workspace-bar{flex-wrap:wrap;padding:8px 0}.workspace-bar #signed-as{font-size:11px}}
