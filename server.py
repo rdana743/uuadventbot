@@ -281,6 +281,30 @@ def mailing_selection(audience, sources):
         params.extend(sources)
     return " FROM users u" + (" WHERE "+" AND ".join(conditions) if conditions else ""), params
 
+WISH_INVITES = json.loads((ROOT/"static"/"wish-invites.json").read_text())
+WISH_BOT_LINK = "https://t.me/uuadvent_bot?start=s-sharing_c-advent2026"
+
+
+def wish_message(style):
+    invite = WISH_INVITES[style]
+    return {"message_text":invite["text"]+'\n\n<a href="'+WISH_BOT_LINK+'">'+invite["link"]+'</a>',
+            "parse_mode":"HTML","link_preview_options":{"is_disabled":True}}
+
+
+def prepare_wish(user_id,style):
+    result={"type":"article","id":style,"title":WISH_INVITES[style]["label"],
+            "input_message_content":wish_message(style)}
+    relay=os.environ.get("TELEGRAM_SEND_RELAY")
+    endpoint=urllib.parse.urljoin(relay,"prepare") if relay else f"https://api.telegram.org/bot{BOT_TOKEN}/savePreparedInlineMessage"
+    headers={"User-Agent":"HUMA-Advent/1.0"}
+    if relay: headers["Authorization"]="Bearer "+os.environ.get("TELEGRAM_RELAY_SECRET","")
+    body=urllib.parse.urlencode({"user_id":user_id,"result":json.dumps(result,ensure_ascii=False),
+                                 "allow_user_chats":"true","allow_group_chats":"true"})
+    request=urllib.request.Request(endpoint,data=body.encode(),headers=headers)
+    with urllib.request.urlopen(request,timeout=8) as response:
+        return json.load(response)["result"]["id"]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "AdventMiniApp/1.0"
     def log_message(self, fmt, *args): print(f"[{self.log_date_time_string()}] {fmt % args}")
@@ -387,6 +411,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not db.execute("INSERT OR IGNORE INTO telegram_updates VALUES(?)",(update["update_id"],)).rowcount:
                     return self.json({"ok":True})
                 if words[0].split("@")[0]=="/start":
+                    style=words[1].removeprefix("wishinvite-") if len(words)>1 and words[1].startswith("wishinvite-") else None
+                    if style in WISH_INVITES:
+                        content=wish_message(style)
+                        return self.json({"method":"sendMessage","chat_id":chat["id"],"text":content["message_text"],
+                                          "parse_mode":"HTML","link_preview_options":content["link_preview_options"]})
                     create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
                     steps, pos = read_flow(db), 0
                 else:
@@ -408,6 +437,15 @@ class Handler(BaseHTTPRequestHandler):
                     markup={"keyboard":[[button]],"resize_keyboard":True,"one_time_keyboard":True}
             return self.json({"method":"sendMessage","chat_id":chat["id"],"text":step["text"],"reply_markup":markup})
         data=self.body()
+        if path=="/api/wishlist/invite":
+            auth=validate_init_data(self.headers.get("X-Telegram-Init-Data",""))
+            if not auth: return self.json({"error":"Открой адвент в Telegram"},401)
+            style=data.get("style")
+            if not isinstance(style,str) or style not in WISH_INVITES: return self.json({"error":"Выберите приглашение"},400)
+            try: message_id=prepare_wish(auth[0]["id"],style)
+            except (OSError,ValueError,KeyError,TypeError):
+                return self.json({"error":"Попробуйте ещё раз или получите приглашение в боте"},503)
+            return self.json({"id":message_id})
         with DB_LOCK, connect() as db:
             if path=="/api/admin/login":
                 result=admin_access.login(db,data.get("name",""),data.get("password"),ADMIN_KEY)

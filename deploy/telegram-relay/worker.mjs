@@ -1,12 +1,12 @@
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === '/send' || path === '/identity') {
+    if (path === '/send' || path === '/identity' || path === '/prepare') {
       if (request.method !== 'POST') return new Response(null, {status:405});
       if (!env.SEND_SECRET || !env.BOT_TOKEN) return new Response(null, {status:503});
       if (request.headers.get('Authorization') !== 'Bearer ' + env.SEND_SECRET)
         return new Response(null, {status:403});
-      const method = path === '/send' ? 'sendMessage' : 'getMe';
+      const method = path === '/send' ? 'sendMessage' : path === '/prepare' ? 'savePreparedInlineMessage' : 'getMe';
       const upstream = await fetch('https://api.telegram.org/bot' + env.BOT_TOKEN + '/' + method, {
         method:'POST', redirect:'manual', body:request.body,
         headers:{'Content-Type':'application/x-www-form-urlencoded'}

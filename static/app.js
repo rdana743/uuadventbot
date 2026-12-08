@@ -33,7 +33,7 @@ function syncBack(){
   if(sheet.open||page!=='today')tg.BackButton.show();else tg.BackButton.hide();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
-tg?.BackButton?.onClick(()=>sheet.open?sheet.close():navigate('today'));
+tg?.BackButton?.onClick(()=>$('#invite-sheet').open?$('#invite-sheet').close():sheet.open?sheet.close():navigate('today'));
 function element(tag,text){
   const node=document.createElement(tag);if(text!=null)node.textContent=text;return node;
 }
@@ -142,4 +142,45 @@ function useTelegramLink(id, open) {
   });
 }
 useTelegramLink('wish-choose', tg?.openLink);
-useTelegramLink('wish-share', tg?.openTelegramLink);
+const inviteSheet = $('#invite-sheet');
+const inviteStyle = $('#invite-style');
+const inviteSend = $('#invite-send');
+const fallback = $('#invite-fallback');
+let invites;
+function previewInvite() {
+  const invite = invites[inviteStyle.value];
+  $('#invite-text').textContent = invite.text;
+  $('#invite-link').textContent = invite.link;
+  fallback.href = 'https://t.me/uuadvent_bot?start=wishinvite-' + inviteStyle.value;
+  fallback.hidden = !!(tg?.initData && tg?.isVersionAtLeast?.('8.0') && tg.shareMessage);
+  inviteSend.hidden = !fallback.hidden;
+  $('#invite-status').textContent = fallback.hidden ? '' : 'Открой бота и перешли готовое сообщение другу.';
+}
+$('#wish-share').onclick = async () => {
+  try {
+    if (!invites) {
+      const response = await fetch(new URL('wish-invites.json',document.baseURI));
+      if (!response.ok) throw Error();
+      invites = await response.json();
+      inviteStyle.replaceChildren(...Object.entries(invites).map(([id,item])=>new Option(item.label,id)));
+    }
+    previewInvite();
+    inviteSheet.showModal();
+  } catch {
+    $('#toast').textContent = 'Не удалось открыть приглашения. Попробуй ещё раз.';
+    setTimeout(()=>$('#toast').textContent='',3000);
+  }
+};
+inviteStyle.onchange = previewInvite;
+$('#invite-close').onclick = () => inviteSheet.close();
+useTelegramLink('invite-fallback', tg?.openTelegramLink);
+inviteSend.onclick = async () => {
+  inviteStyle.disabled = inviteSend.disabled = true;
+  try {
+    const {id} = await api('wishlist/invite',{style:inviteStyle.value});
+    if (inviteSheet.open) tg.shareMessage(id,sent=>{if(sent && inviteSheet.open)inviteSheet.close()});
+  } catch {
+    $('#invite-status').textContent = 'Можно попробовать ещё раз или переслать приглашение из бота.';
+    fallback.hidden = false;
+  } finally { inviteStyle.disabled = inviteSend.disabled = false; }
+};

@@ -16,8 +16,14 @@
   <h2 id="wish-title">Что добавить<br>в свой вишлист?</h2>
   <p>Открой понравившееся желание и нажми «Сохранить к себе».</p>
   <a id="wish-choose" href="https://ohmywishes.com/users/universal_university" target="_blank" rel="noopener noreferrer">Выбрать желание <span aria-hidden="true">↗</span></a>
-  <a id="wish-share" href="https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fuuadvent_bot%3Fstart%3Ds-sharing_c-advent2026&amp;text=%D0%94%D0%B0%D0%B2%D0%B0%D0%B9+%D0%BA%D0%B0%D0%B6%D0%B4%D1%8B%D0%B9+%D0%B2%D1%8B%D0%B1%D0%B5%D1%80%D0%B5%D1%82+%D1%81%D0%B5%D0%B1%D0%B5+%D0%BF%D0%BE+%D0%BF%D0%BE%D0%B4%D0%B0%D1%80%D0%BA%D1%83%3F+%D0%92%D0%BE%D1%82+%D0%BF%D0%BE%D0%B4%D0%B1%D0%BE%D1%80%D0%BA%D0%B0+UU" target="_blank" rel="noopener noreferrer">Отправить подборку другу</a>
+  <button type="button" id="wish-share">Отправить подборку другу</button>
 </article></section>
 <nav aria-label="Разделы приложения"><button data-page="today"><i>✳</i>Сегодня</button><button data-page="calendar"><i>▦</i>Календарь</button><button data-page="collection"><i>◇</i>Подарки</button></nav>
 </main><dialog id="sheet" aria-labelledby="modal-title"><article><button class="close" aria-label="Закрыть">×</button><div class="cover"><img id="sheet-art" alt=""><small id="modal-category"></small><b id="modal-day"></b></div><section><h2 id="modal-title"></h2><p id="modal-teaser"></p><div id="task"><small>ЗАДАНИЕ</small><p id="modal-body"></p></div><label id="response-wrap"><span id="response-label"></span><textarea rows="3" maxlength="2000" id="task-answer"></textarea></label><div id="reward-wrap"><small>ТВОЙ ПОДАРОК</small><strong id="modal-reward"></strong></div><p id="claim-note" role="status"></p><button id="gift-action" class="primary"></button></section></article></dialog>
+<dialog id="invite-sheet" aria-labelledby="invite-title"><section>
+<button type="button" class="close" id="invite-close" aria-label="Закрыть">×</button>
+<h2 id="invite-title">Пригласить друга</h2><label>Текст приглашения<select id="invite-style"></select></label>
+<div class="invite-preview"><p id="invite-text"></p><strong id="invite-link"></strong></div>
+<p id="invite-status" role="status"></p><button class="primary" id="invite-send">Выбрать чат</button>
+<a id="invite-fallback" hidden>Получить текст в боте для пересылки</a></section></dialog>
 <div id="toast" role="status"></div><script src="app.js"></script></body></html>

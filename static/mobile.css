@@ -7,3 +7,9 @@
 .wish-card a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;text-align:center;font-size:15px;font-weight:650;border-radius:24px;color:inherit;text-underline-offset:4px}
 #wish-choose{background:#f8f7f2;color:#19191a;text-decoration:none}
 #wish-share{margin-top:4px}
+
+#wish-share{display:block;width:100%;min-height:44px;background:transparent;border:0;color:white;text-decoration:underline;text-underline-offset:4px;font-size:15px;font-weight:650}
+#invite-sheet h2{padding-right:44px}#invite-sheet label{display:grid;gap:6px;margin:20px 0 12px;font-size:14px}
+#invite-style{font:inherit;padding:12px;border:1px solid #ccc;border-radius:12px;background:white;color:#171717}
+.invite-preview{padding:16px;border-radius:18px 18px 18px 4px;background:#e6ecd9}.invite-preview p{margin:0 0 10px}.invite-preview strong{color:#315d4a;text-decoration:underline;text-underline-offset:3px}
+#invite-fallback{display:block;padding:12px 0;color:#315d4a}#invite-status{font-size:14px}
