@@ -126,6 +126,11 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS mailing_jobs(
             campaign_id INTEGER REFERENCES campaigns(id), chat_id TEXT, status TEXT DEFAULT 'queued',
             PRIMARY KEY(campaign_id,chat_id))""")
+        if "personal_body" not in {r["name"] for r in db.execute("PRAGMA table_info(mailing_jobs)")}:
+            db.execute("ALTER TABLE mailing_jobs ADD COLUMN personal_body TEXT")
+            db.execute("ALTER TABLE mailing_jobs ADD COLUMN personal_entities TEXT")
+        if "filters" not in {r["name"] for r in db.execute("PRAGMA table_info(campaigns)")}:
+            db.execute("ALTER TABLE campaigns ADD COLUMN filters TEXT NOT NULL DEFAULT '{}'")
         if "sources" not in {row["name"] for row in db.execute("PRAGMA table_info(campaigns)")}:
             db.execute("ALTER TABLE campaigns ADD COLUMN sources TEXT")
         if "entities" not in {r["name"] for r in db.execute("PRAGMA table_info(campaigns)")}:
@@ -266,13 +271,15 @@ def process_mailings():
         db.execute("UPDATE mailing_jobs SET status='failed' WHERE status='inflight'")
     while True:
         with connect() as db:
+            db.execute("""UPDATE mailing_jobs SET status='skipped' WHERE status='queued' AND chat_id IN
+                       (SELECT u.telegram_id FROM users u JOIN funnel_people p ON p.uid=u.id WHERE p.paused=1)""")
             db.execute("""UPDATE campaigns SET
                 sent=(SELECT count(*) FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='sent'),
                 failed=(SELECT count(*) FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed'),
                 status=CASE WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='queued') THEN 'sending'
                     WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed') THEN 'partial' ELSE 'sent' END
                 WHERE status='sending' AND EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id)""")
-            job=db.execute("""SELECT campaign_id,chat_id,body,entities FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
+            job=db.execute("""SELECT campaign_id,chat_id,coalesce(personal_body,body),coalesce(personal_entities,entities) FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
                               WHERE mailing_jobs.status='queued' ORDER BY campaign_id LIMIT 1""").fetchone()
             if job:
                 cid,chat,message,entities=job
@@ -335,8 +342,14 @@ def process_funnel_notices():
         except (sqlite3.Error,OSError,ValueError):time.sleep(3)
 
 
-def mailing_selection(audience, sources):
-    conditions, params = [], []
+def mailing_selection(audience, sources, track="", direction=""):
+    conditions, params = ["coalesce(p.paused,0)=0"], []
+    if track not in ("","teen","higher","adult"): raise ValueError("Неверный трек")
+    if not isinstance(direction,str) or len(direction)>64: raise ValueError("Неверное направление")
+    for field,value in (("track",track),("direction",direction)):
+        if value:
+            conditions.append("p."+field+"=?")
+            params.append(value)
     if audience == "active":
         conditions.append("u.last_seen>=?")
         params.append((datetime.now(timezone.utc)-timedelta(days=7)).isoformat())
@@ -351,7 +364,7 @@ def mailing_selection(audience, sources):
         placeholders = ",".join("?" for _ in sources)
         conditions.append(f"u.source IN ({placeholders})" if sources else "0")
         params.extend(sources)
-    return " FROM users u" + (" WHERE "+" AND ".join(conditions) if conditions else ""), params
+    return " FROM users u LEFT JOIN funnel_people p ON p.uid=u.id" + (" WHERE "+" AND ".join(conditions) if conditions else ""), params
 
 WISH_INVITES = json.loads((ROOT/"static"/"wish-invites.json").read_text())
 WISH_BOT_LINK = "https://t.me/uuadvent_bot?start=s-sharing_c-advent2026"
@@ -465,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                                    WHERE status='pending' ORDER BY s.rowid LIMIT 100""")
                 return self.json({"items":[dict(row) for row in rows]})
             if path=="/api/admin/mailing-sources":
-                return self.json({"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
+                return self.json({"tracks":onboarding.config(db)["tracks"],"directions":[r[0] for r in db.execute("SELECT DISTINCT direction FROM funnel_people WHERE direction IS NOT NULL ORDER BY direction")],"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
             if path=="/api/admin/summary":
                 if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("view")==["dashboard"]:
                     return self.json({"overview":overview(db),"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
@@ -674,13 +687,27 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/admin/broadcast","/api/admin/broadcast-preview"):
                 title=str(data.get("title", "")).strip(); message=data.get("message", ""); audience=data.get("audience","all")
                 sources=data.get("sources")
-                try: selection,params=mailing_selection(audience,sources)
+                filters={key:data.get(key,"") for key in ("track","direction")}
+                try: selection,params=mailing_selection(audience,sources,**filters)
                 except ValueError as error: return self.json({"error":str(error)},400)
+                people_sql="SELECT u.telegram_id,u.first_name,p.direction,(SELECT count(*) FROM claims c WHERE c.user_id=u.id) AS gift_count"+selection+" ORDER BY u.id"
                 if path.endswith("-preview"):
-                    return self.json({"recipients":db.execute("SELECT count(*)"+selection,params).fetchone()[0]})
-                try: entities,files=mailing_content.validate(message,data.get("entities",[]),data.get("files",[]))
+                    count=db.execute("SELECT count(*)"+selection,params).fetchone()[0]
+                    samples=[]
+                    if message and count:
+                        try:
+                            clean,_=mailing_content.validate(message,data.get("entities",[]),[])
+                            for person in db.execute(people_sql+" LIMIT 3",params):
+                                body,styles=mailing_content.personalize(message,json.loads(clean),person,1024 if data.get("has_files") else 4096)
+                                samples.append(dict(body=body,entities=styles))
+                        except ValueError as exc:return self.json({"error":str(exc)},400)
+                    return self.json({"recipients":count,"samples":samples})
+                try:
+                    entities,files=mailing_content.validate(message,data.get("entities",[]),data.get("files",[]))
+                    styles=json.loads(entities)
+                    recipients=[(p["telegram_id"],*mailing_content.personalize(message,styles,p,1024 if files else 4096))
+                                for p in db.execute(people_sql,params)]
                 except ValueError as exc: return self.json({"error":str(exc)},400)
-                recipients=[row[0] for row in db.execute("SELECT u.telegram_id"+selection,params)]
                 if not recipients:return self.json({"error":"В выбранной аудитории нет получателей"},400)
                 saved_sources=json.dumps(sources,ensure_ascii=False) if sources is not None else None
                 if BOT_TOKEN and APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
@@ -689,10 +716,11 @@ class Handler(BaseHTTPRequestHandler):
                                (title or "Без названия",message,entities,json.dumps([name for name,_ in files]),audience,saved_sources,
                                 "sending" if BOT_TOKEN else "preview",iso_now()))
                 campaign_id=cur.lastrowid
+                db.execute("UPDATE campaigns SET filters=? WHERE id=?",(json.dumps(filters,ensure_ascii=False),campaign_id))
                 db.executemany("INSERT INTO mailing_files(campaign_id,pos,name,content) VALUES(?,?,?,?)",
                                ((campaign_id,i,name,content) for i,(name,content) in enumerate(files)))
                 if not BOT_TOKEN: return self.json({"ok":True,"mode":"preview","message":"Рассылка сохранена как черновик"})
-                db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id) VALUES(?,?)",((campaign_id,chat) for chat in recipients))
+                db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id,personal_body,personal_entities) VALUES(?,?,?,?)",((campaign_id,*recipient) for recipient in recipients))
                 if not recipients:
                     db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
                 self.audit_detail=f"Кампания №{campaign_id}, получателей: {len(recipients)}"

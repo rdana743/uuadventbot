@@ -71,7 +71,12 @@ function campaignText(campaign){
     return html;
   }).join('');
 }
-function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${campaignText(c)}</p><small>${(JSON.parse(c.filenames||'[]')).map(escape).join(' · ')}</small><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
+function campaignSegment(c){
+  const filters=JSON.parse(c.filters||'{}');
+  return [{all:'Все участники',active:'Активные за 7 дней',claimed:'Получили подарок',not_claimed:'Без подарков'}[c.audience],
+    {teen:'Подростки',higher:'Высшее образование',adult:'Взрослые'}[filters.track],filters.direction].filter(Boolean).map(escape).join(' · ');
+}
+function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${campaignText(c)}</p><small>${(JSON.parse(c.filenames||'[]')).map(escape).join(' · ')}</small><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${campaignSegment(c)} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
 async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
 function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
@@ -164,7 +169,9 @@ function mailContent(){
   for(const node of mailEditor.childNodes)walk(node,[]);
   return {message,entities};
 }
+let previewVersion=0, submitting=false;
 function showMailSize(){
+  $('#mail-samples').replaceChildren();
   const limit=mailFiles.length?1024:4096;
   $('#mail-length').textContent=Array.from(mailContent().message).length+' / '+limit+' символов';
 }
@@ -175,6 +182,7 @@ for(const button of $$('.mail-tools button')){
   button.onmousedown=e=>e.preventDefault();
   button.onclick=()=>{
     mailEditor.focus();
+    if(button.dataset.variable){document.execCommand('insertText',false,'{'+button.dataset.variable+'}');showMailSize();return}
     let url=null;
     if(button.dataset.format==='createLink'){
       if(!window.getSelection().toString()){toast('Выделите текст ссылки');return}
@@ -210,17 +218,23 @@ function readMailFile(file){
   });
 }
 showMailSize();
-let previewVersion=0, submitting=false;
 function mailingFilter(){
-  return {audience:mailingForm.elements.audience.value,
+  return {audience:mailingForm.elements.audience.value,track:mailingForm.elements.track.value,direction:mailingForm.elements.direction.value,
     sources:$('#all-sources').checked?null:$$('#source-options input:checked').map(box=>box.value)};
 }
-async function previewAudience(){
+async function previewAudience(showSamples=false){
+  $('#mail-samples').replaceChildren();
   const version=++previewVersion;
   $('#send-mailing').disabled=true;
   $('#audience-size').textContent='Подсчитываем получателей…';
   try {
-    const {recipients}=await api('/api/admin/broadcast-preview','POST',mailingFilter());
+    const payload=mailingFilter();
+    if(showSamples===true)Object.assign(payload,mailContent(),{has_files:mailFiles.length>0});
+    const {recipients,samples}=await api('/api/admin/broadcast-preview','POST',payload);
+    if(version===previewVersion && showSamples===true && payload.message===mailContent().message && payload.has_files===Boolean(mailFiles.length)){
+      const files=mailFiles.map(f=>escape(f.name)).join(' · ');
+      $('#mail-samples').innerHTML=samples.length?samples.map((sample,i)=>`<article><small>Участник ${i+1}</small><p>${campaignText(sample)}</p><small>${files}</small></article>`).join(''):escape(!recipients?'В этом сегменте пока никого нет.':files||'Добавьте текст сообщения.');
+    }
     if(version!==previewVersion)return;
     $('#audience-size').textContent='Получателей: '+recipients;
     $('#send-mailing').disabled=submitting||recipients===0;
@@ -228,7 +242,12 @@ async function previewAudience(){
 }
 async function loadSources(){
   try{
-    const {sources}=await api('/api/admin/mailing-sources');
+    const {sources,tracks,directions}=await api('/api/admin/mailing-sources');
+    for(const [name,items] of [['track',tracks.map(t=>[t.key,t.name])],['direction',directions.map(d=>[d,d])]]){
+      const select=mailingForm.elements[name],previous=select.value;
+      select.length=1;
+      for(const [value,title] of items)select.add(new Option(title,value,false,value===previous));
+    }
     const selected=new Set(mailingFilter().sources||[]);
     const options=$('#source-options');
     options.replaceChildren();
@@ -246,7 +265,8 @@ $('#source-picker').onchange=()=>{
   $('#source-options').hidden=$('#all-sources').checked;
   previewAudience();
 };
-mailingForm.elements.audience.onchange=previewAudience;
+$('#mail-preview').onclick=()=>previewAudience(true);
+for(const name of ['audience','track','direction'])mailingForm.elements[name].onchange=previewAudience;
 mailingForm.onsubmit=async event=>{
   event.preventDefault();
   if(submitting)return;
@@ -261,7 +281,8 @@ mailingForm.onsubmit=async event=>{
     const names=filter.sources===null?'Все источники':filter.sources.map(s=>s||'Без метки').join(', ');
     const {recipients}=await api('/api/admin/broadcast-preview','POST',filter);
     if(!recipients){toast('Нет получателей');return}
-    if(!confirm(segment+' · '+names+'\nПолучателей: '+recipients+'. Отправить рассылку?'))return;
+    const extra=['track','direction'].filter(n=>filter[n]).map(n=>mailingForm.elements[n].selectedOptions[0].textContent);
+    if(!confirm([segment,names,...extra].join(' · ')+'\nПолучателей: '+recipients+'. Отправить рассылку?'))return;
     payload.files=await Promise.all(files.map(readMailFile));
     const d=await api('/api/admin/broadcast','POST',payload);
     toast(d.mode==='preview'?d.message:'Рассылка поставлена в очередь. Получателей: '+d.recipients);

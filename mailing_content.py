@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import secrets
 import urllib.parse
 import urllib.request
@@ -47,6 +48,46 @@ def validate(text, entities, files):
         if not content or size>MAX_BYTES: raise ValueError("Файлы должны быть непустыми, суммарно до 6 МБ")
         attachments.append((name,content))
     return json.dumps(clean),attachments
+
+
+TOKENS = re.compile(r"\{(имя|направление|подарков)\}")
+
+
+def personalize(message, entities, person, limit):
+    values = {"имя": person["first_name"] or "автор",
+              "направление": person["direction"] or "креативные индустрии",
+              "подарков": str(person["gift_count"])}
+    chunks = []
+    last = offset = shift = 0
+    edits = []
+    def units(text):
+        return len(text.encode("utf-16-le")) // 2
+    for match in TOKENS.finditer(message):
+        prefix = message[last:match.start()]
+        value = values[match[1]]
+        chunks.extend((prefix, value))
+        start = offset + units(prefix)
+        offset = start + units(match[0])
+        shift += units(value) - units(match[0])
+        edits.append((start, offset, shift))
+        last = match.end()
+    chunks.append(message[last:])
+    body = "".join(chunks)
+    if len(body)>limit:
+        raise ValueError(f"После подстановки текст длиннее {limit} символов. Сократите сообщение.")
+    def position(index):
+        delta = 0
+        for start,end,change in edits:
+            if index<=start: break
+            if index<end: raise ValueError("Примените форматирование к переменной целиком")
+            delta = change
+        return index+delta
+    formatted=[]
+    for entity in entities:
+        start=position(entity["offset"])
+        end=position(entity["offset"]+entity["length"])
+        formatted.append(dict(entity, offset=start, length=end-start))
+    return body,json.dumps(formatted)
 
 
 def send(chat,text,entities,files,relay,secret,token):
