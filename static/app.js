@@ -4,7 +4,7 @@ const pages = ['today','calendar','collection'];
 let state, page='today', selectedDay, featured, refreshId=0, submitting=false;
 const sheet=$('#sheet');
 const number=day=>String(day).padStart(2,'0');
-const art=day=>'art/'+number((day-1)%12+1)+'.webp';
+const art=day=>getGift(day)?.image_url||'art/'+number((day-1)%12+1)+'.webp';
 const drafts=new Map();
 const getGift=day=>state?.gifts.find(g=>g.day===day);
 const status=g=>g.claimed?'Получено':g.submission_status==='pending'?'На проверке':g.submission_status==='retry'?'На доработку':g.unlocked?'Доступно':'Закрыто';
@@ -47,7 +47,7 @@ function render(){
   $('#hero-label').textContent=featured?'ОКОШКО '+number(featured.day)+' / '+number(state.settings.campaign_days):'ТВОЙ АДВЕНТ';
   $('#hero-title').textContent=featured?.title||(next?'На сегодня всё':earned.length?'Твои открытия':'Адвент');
   $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||featured.category):next?'Следующее окошко откроется '+dateFor(next.day)+'.':state.settings.welcome_text;
-  $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
+  $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Получить подарок':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
   $('#hero-action').disabled=false;
   $('#hero-action').onclick=()=>featured?openGift(featured.day):navigate(earned.length?'collection':'calendar');
   $('#score').textContent=earned.length+' из '+gifts.length+' получено';
@@ -72,19 +72,20 @@ function render(){
     const row=element('button');row.className='row';row.append(sculpture(g.day),element('b',g.reward||g.title),element('span','↗'));row.onclick=()=>openGift(g.day);rewards.append(row);
   }
   if(!earned.length){
-    const empty=element('div');empty.className='empty';const link=element('button','К заданиям');link.className='secondary';link.onclick=()=>navigate('calendar');
-    empty.append(element('strong','Здесь будут твои подарки'),element('p','Выполни задание в открытом окошке. Полученный подарок останется здесь.'),link);rewards.append(empty);
+    const empty=element('div');empty.className='empty';const link=element('button','В календарь');link.className='secondary';link.onclick=()=>navigate('calendar');
+    empty.append(element('strong','Здесь будут твои подарки'),element('p','Открой доступное окошко и забери подарок. Он останется здесь.'),link);rewards.append(empty);
   }
 }
 function drawSheet(g){
-  const pending=g.submission_status==='pending';
+  const direct=g.task_mode==='direct';
+  const pending=!direct&&g.submission_status==='pending';
   $('#modal-category').textContent=g.category||'Адвент';$('#modal-day').textContent=number(g.day);$('#sheet-art').src=art(g.day);
-  $('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#task').hidden=g.claimed;
-  $('#response-wrap').hidden=g.claimed||pending;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
+  $('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#task').hidden=g.claimed||direct;
+  $('#response-wrap').hidden=g.claimed||pending||direct;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
   $('#reward-wrap').hidden=!g.claimed;$('#modal-reward').textContent=g.reward||'';
   $('#claim-note').textContent=g.claimed?'Сохранено в разделе «Подарки».':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Пришли новую ссылку.':'';
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
-  $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
+  $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
 }
 function openGift(day){
   const gift=getGift(day);if(!gift?.unlocked)return;
@@ -100,7 +101,7 @@ $('#gift-action').onclick=async()=>{
   const g=getGift(selectedDay);if(!g||submitting)return;
   if(g.claimed){if(g.action_url){api('event',{event:'cta_click',day:g.day}).catch(()=>{});if(tg?.openLink)tg.openLink(g.action_url);else window.open(g.action_url,'_blank','noopener')}return}
   const answer=$('#task-answer').value.trim();
-  if(!answer){$('#claim-note').textContent='Добавь ответ, чтобы отправить задание.';$('#task-answer').focus();return}
+  if(g.task_mode!=='direct'&&!answer){$('#claim-note').textContent='Добавь ответ, чтобы отправить задание.';$('#task-answer').focus();return}
   submitting=true;$('#gift-action').disabled=true;
   try{await api('tasks/submit',{day:g.day,answer});drafts.delete(g.day);await refresh()}
   catch(error){$('#claim-note').textContent=error.message}

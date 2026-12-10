@@ -34,7 +34,8 @@ function renderSummary(){
 function renderOverview({first,early,next_day,next_date,queue}) {
   const available = !!first?.active;
   $('#ops-title').textContent = available ? first.title : 'Первое окошко скрыто';
-  $('#ops-task').textContent = available ? first.body : '';
+  $('#ops-task').textContent = available ? (first.task_mode==='direct'?'Подарок без задания':first.body) : '';
+  $('.ops-preview img').src=first?.image_url||'art/01.webp';
   $('#ops-prize').hidden = !available || !first.reward;
   $('#ops-prize strong').textContent = available ? first.reward : '';
   const schedule = [];
@@ -54,9 +55,66 @@ $('#ops-edit').onclick = () => setTab('gifts',1);
 $('#ops-review').onclick = () => setTab('reviews');
 function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${escape(c.body)}</p><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
-async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(giftDay)editGift(giftDay);else if(!$('#gift-form [name=day]').value&&gifts.length)editGift(gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
-$('#gift-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,g={};for(let n of ['day','title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])g[n]=f.elements[n].value;g.day=+g.day;g.active=f.elements.active.checked;try{await api('/api/admin/gifts','POST',{gift:g});toast('Подарок сохранён');await loadGifts();summary=await api('/api/admin/summary?view=dashboard');renderSummary()}catch(err){toast(err.message)}};
+async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+const giftForm=$('#gift-form');
+const fileInput=$('#gift-file');
+let imageChange, coverRevision=0;
+function showCover(src){
+  const preview=$('#gift-preview');
+  if(src)preview.src=src;else preview.removeAttribute('src');
+  preview.hidden=!src;
+  $('#gift-remove').hidden=!src;
+}
+function resetGiftCover(g){
+  coverRevision++;imageChange=undefined;fileInput.value='';
+  giftForm.querySelector('.primary-button').disabled=false;
+  $('#gift-feedback').textContent='';
+  showCover(g.image_url);
+}
+function syncGiftMode(){
+  const required=giftForm.elements.task_mode.value!=='direct';
+  giftForm.elements.body.required=required;
+  giftForm.elements.body.closest('label').hidden=!required;
+}
+giftForm.elements.task_mode.onchange=syncGiftMode;
+$('#gift-remove').onclick=()=>{coverRevision++;imageChange='';fileInput.value='';showCover('');giftForm.querySelector('.primary-button').disabled=false};
+fileInput.onchange=async()=>{
+  const file=fileInput.files[0];if(!file)return;
+  const revision=++coverRevision;
+  const save=giftForm.querySelector('.primary-button');
+  const url=URL.createObjectURL(file);
+  save.disabled=true;
+  try{
+    if(!['image/jpeg','image/webp','image/png'].includes(file.type)||file.size>20*1024*1024)throw Error('Выберите JPG, PNG или WebP до 20 МБ');
+    const img=new Image();img.src=url;await img.decode();
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,1000/Math.max(img.width,img.height));
+    canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    let src=canvas.toDataURL('image/jpeg',0.8);
+    if(src.length>690000)src=canvas.toDataURL('image/jpeg',0.5);
+    if(src.length>690000)throw Error('Изображение слишком большое');
+    if(revision!==coverRevision)return;
+    imageChange=src.split(',')[1];showCover(src);$('#gift-feedback').textContent='Обложка готова к сохранению';
+  }catch(error){if(revision===coverRevision){fileInput.value='';$('#gift-feedback').textContent=error.message}}
+  finally{URL.revokeObjectURL(url);if(revision===coverRevision)save.disabled=false}
+};
+giftForm.onsubmit=async event=>{
+  event.preventDefault();
+  const g=Object.fromEntries(new FormData(giftForm));
+  g.day=Number(g.day);g.active=giftForm.elements.active.checked;
+  if(imageChange!==undefined)g.image=imageChange;
+  const save=giftForm.querySelector('.primary-button');
+  save.disabled=true;
+  try{
+    await api('/api/admin/gifts','POST',{gift:g});
+    await loadGifts(Number(giftForm.elements.day.value));
+    $('#gift-feedback').textContent='Изменения сохранены';
+    toast('Окошко сохранено');
+  }catch(error){$('#gift-feedback').textContent=error.message;toast(error.message)}
+  finally{save.disabled=false}
+};
 async function loadUsers(){try{let d=await api('/api/admin/users');window.userRows=d.users;renderUsers()}catch(e){toast(e.message)}}
 function renderUsers(){let q=$('#quick-search').value.trim().toLowerCase(),rows=(window.userRows||[]).filter(u=>[u.first_name,u.username,u.telegram_id,u.source,u.campaign].join(' ').toLowerCase().includes(q));$('#users-table').innerHTML=rows.length?rows.map(u=>`<tr><td>${escape(u.first_name||'Пользователь')}<small>${u.username?'@'+escape(u.username):'#'+u.telegram_id}</small></td><td>${u.started_on}</td><td>${escape((u.last_seen||'').replace('T',' ').slice(0,16))}</td><td>${escape(u.source||'—')}</td><td>${escape(u.campaign||'—')}</td></tr>`).join(''):'<tr><td colspan="5">Пользователи не найдены</td></tr>'}
 $('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classList.contains('hidden'))renderUsers()});

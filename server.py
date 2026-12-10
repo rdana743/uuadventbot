@@ -5,6 +5,7 @@ from __future__ import annotations
 from advent_analytics import report as analytics_report
 
 import admin_access
+import base64
 import hashlib
 import hmac
 import json
@@ -108,6 +109,9 @@ def init_db():
         db.execute("CREATE TABLE IF NOT EXISTS bot_dialog(chat INTEGER PRIMARY KEY, steps TEXT NOT NULL, pos INTEGER NOT NULL)")
         if "task_mode" not in {row["name"] for row in db.execute("PRAGMA table_info(gifts)")}:
             db.execute("ALTER TABLE gifts ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'text'")
+        if "image_url" not in {row["name"] for row in db.execute("PRAGMA table_info(gifts)")}:
+            db.execute("ALTER TABLE gifts ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+        db.execute("CREATE TABLE IF NOT EXISTS gift_media(day INTEGER PRIMARY KEY REFERENCES gifts(day), path TEXT UNIQUE, content BLOB NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS submissions(
             user_id INTEGER REFERENCES users(id), day INTEGER REFERENCES gifts(day),
             answer TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(user_id,day))""")
@@ -170,7 +174,7 @@ def overview(db):
     cfg = settings(db)
     today = now_msk().date()
     start = date.fromisoformat(cfg["campaign_start"])
-    first = db.execute("SELECT title,body,reward,active FROM gifts WHERE day=1").fetchone()
+    first = db.execute("SELECT title,body,reward,active,image_url,task_mode FROM gifts WHERE day=1").fetchone()
     upcoming = db.execute("SELECT min(day) FROM gifts WHERE active=1 AND day BETWEEN 2 AND ?",
                           (int(cfg["campaign_days"]),)).fetchone()[0]
     next_date = max(start,today) + timedelta(days=upcoming-1) if upcoming else None
@@ -203,18 +207,18 @@ def valid_link(value):
         return False
 
 def public_gift(gift, available, claimed, status):
-    item = {key:gift[key] for key in ("day","title","icon","active")}
+    item = {key:gift[key] for key in ("day","title","icon","active","image_url")}
     item.update(unlocked=gift["day"]<=available, claimed=claimed)
     if item["unlocked"]:
         item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
-        item["submission_status"]=status
+        item["submission_status"]=None if gift["task_mode"]=="direct" else status
         if claimed:
             item.update({key:gift[key] for key in ("reward","action_url","action_label")})
     return item
 
-def grant_reward(db, uid, day):
+def grant_reward(db, uid, day, completed_task=True):
     if db.execute("INSERT OR IGNORE INTO claims VALUES(?,?,?)",(uid,day,iso_now())).rowcount:
-        track(db,uid,"task_complete",day)
+        if completed_task: track(db,uid,"task_complete",day)
         track(db,uid,"gift_claim",day)
 
 def rowdict(row): return dict(row) if row else None
@@ -362,6 +366,17 @@ class Handler(BaseHTTPRequestHandler):
                 period=params.get("period",["all"])[0]
                 if period not in ("all","7","30"): return self.json({"error":"Некорректный период"},400)
                 return self.json(analytics_report(db,params.get("source",[None])[0],period,now_msk().date()))
+            if path.startswith("/gift-media/"):
+                row=db.execute("SELECT content FROM gift_media WHERE path=?",(path.lstrip("/"),)).fetchone()
+                if not row: return self.json({"error":"Not found"},404)
+                self.send_response(200)
+                self.send_header("Content-Type","image/jpeg")
+                self.send_header("X-Content-Type-Options","nosniff")
+                self.send_header("Cache-Control","public, max-age=86400")
+                self.send_header("Content-Length",str(len(row[0])))
+                self.end_headers()
+                self.wfile.write(row[0])
+                return
             if path=="/api/health": return self.json({"ok":True,"telegram_configured":bool(BOT_TOKEN)})
             if path=="/api/me":
                 user=self.user(db)
@@ -480,6 +495,10 @@ class Handler(BaseHTTPRequestHandler):
                 uid=user["id"]
                 if db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(uid,day)).fetchone():
                     return self.json({"status":"approved"})
+                if gift["task_mode"]=="direct":
+                    db.execute("UPDATE submissions SET status='approved' WHERE user_id=? AND day=? AND status='pending'",(uid,day))
+                    grant_reward(db,uid,day,completed_task=False)
+                    return self.json({"status":"approved"})
                 prior=db.execute("SELECT status FROM submissions WHERE user_id=? AND day=?",(uid,day)).fetchone()
                 if prior and prior[0]=="pending": return self.json({"status":"pending"})
                 answer=data.get("answer")
@@ -523,14 +542,30 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit_detail=f"День {day}"
                 if day<1:return self.json({"error":"Некорректный номер дня"},400)
                 mode=gift.get("task_mode","text")
-                if mode not in ("text","review") or not gift.get("body","").strip() or not gift.get("reward","").strip():
+                if mode not in ("direct","text","review") or (mode!="direct" and not gift.get("body","").strip()) or not gift.get("reward","").strip():
                     return self.json({"error":"Укажите задание, режим проверки и подарок"},400)
                 if gift.get("action_url") and not valid_link(gift["action_url"]):
                     return self.json({"error":"Ссылка подарка должна начинаться с https://"},400)
+                image=gift.get("image")
+                if image is not None and image!="":
+                    try:
+                        if not isinstance(image,str) or len(image)>700000: raise ValueError()
+                        image=base64.b64decode(image,validate=True)
+                        if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"): raise ValueError()
+                    except ValueError:
+                        return self.json({"error":"Не удалось прочитать изображение"},400)
                 fields=(gift.get("title",""),gift.get("category",""),gift.get("teaser",""),gift.get("body",""),gift.get("reward",""),gift.get("action_label",""),gift.get("action_url",""),gift.get("icon","✳"),int(bool(gift.get("active",True))),day)
                 db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
                 db.execute("UPDATE gifts SET task_mode=? WHERE day=?",(mode,day))
+                if image is not None:
+                    path=""
+                    if image:
+                        path=f"gift-media/{day}-{hashlib.sha256(image).hexdigest()[:20]}.jpg"
+                        db.execute("INSERT OR REPLACE INTO gift_media(day,path,content) VALUES(?,?,?)",(day,path,image))
+                    else:
+                        db.execute("DELETE FROM gift_media WHERE day=?",(day,))
+                    db.execute("UPDATE gifts SET image_url=? WHERE day=?",(path,day))
                 return self.json({"ok":True})
             if path=="/api/admin/flow":
                 steps=data.get("steps")
