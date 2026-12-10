@@ -17,3 +17,34 @@
 .invite-cta{display:flex;align-items:center;justify-content:center;gap:8px;background:#191919;color:white;text-decoration:none;font-weight:650;min-height:48px;border-radius:24px}
 .invite-preview{padding:16px;border-radius:18px 18px 18px 4px;background:#e6ecd9}.invite-preview p{margin:0 0 10px}.invite-preview strong{color:#315d4a;text-decoration:underline;text-underline-offset:3px}
 #invite-fallback{display:block;padding:12px 0;color:#315d4a}#invite-status{font-size:14px}
+
+/* Universal University winter campaign */
+:root{color-scheme:dark;--night:#080618;--panel:#1a172c;--line:#393449;--muted:#c9c4db;background:#050410;color:#faf8ff}
+main{background:linear-gradient(90deg,transparent 99%,#77719412 99%) 0 0/12.5% 100%,var(--night)}
+header{background:#090618;border-bottom:1px solid #ffffff16}
+header span{color:var(--muted)}
+.hero,.cover,.wish-card{background:radial-gradient(ellipse at 108% 100%,#e75aab 0%,transparent 42%),radial-gradient(ellipse at 20% 118%,#627de6 2%,#7335b3 30%,transparent 60%),linear-gradient(140deg,#090517 30%,#221038 72%,#511c75);color:white}
+.hero{border-radius:0 0 18px 18px;min-height:320px}
+.hero img{width:50%;height:69%;object-fit:contain;right:-3%;top:5%}
+.hero-copy{width:66%}.hero-copy p{color:#eeebf7;text-shadow:0 1px 5px #090515}
+.hero h1,#calendar h1,#collection h1,.wish-card h2{font-weight:900;letter-spacing:-.055em}
+.hero h1{font-size:clamp(32px,8.5vw,47px)}
+.orbit{width:78%;height:36%;right:-18%;top:20%;transform:rotate(-25deg);border-color:#e4d7ff42}
+.hero button,.primary,.secondary,.invite-cta,#wish-choose{background:#fff;color:#231137}
+.progress span,.upcoming p,#calendar-info,nav button{color:var(--muted)}
+#segments i{background:#302a40}#segments .done{background:linear-gradient(90deg,#aeaaff,#efa6e5)}
+.upcoming{border-color:var(--line)}.upcoming small,#calendar>small,#collection>small{color:#d8b7ff}
+.peek-head button{color:#e1caff}
+.door,.row,.empty{background:linear-gradient(145deg,#242033,#141120);border:1px solid #ffffff16;color:white}
+.door{border-radius:10px;isolation:isolate}.door img{height:80%;width:82%;object-fit:contain;right:-2%;top:1%;z-index:-2}
+.door::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#100c1df0,transparent 56%);z-index:-1}
+.door em{color:#d8cde6}.row img{background:#292336}.row,.empty{border-radius:12px}
+nav{background:#0d0a1df5;border-color:var(--line)}nav button[aria-current=page]{background:#342749;color:#f8edff}
+dialog{background:#141122;color:#faf8ff;border:1px solid var(--line)}
+.cover img{height:100%;object-fit:contain;top:0}
+textarea{background:#211b30;color:white;border-color:#554a67}
+#reward-wrap,.invite-preview{background:#342448;color:#fff}.invite-preview strong,#invite-fallback{color:#e1bcff}
+.wish-card::before{border-color:#f5dcff80}.wish-card p,.wish-card small{color:#f7ecff}.wish-card p{text-shadow:0 1px 4px #210e31}
+#invite-styles{background:#221c31;border-color:#463951}#invite-styles span{color:#d6cce3}#invite-styles :checked+span{background:#e8d8ff;color:#26143c}
+.wish-card::before{background:url("art/winter/stars.webp") center/contain no-repeat;top:8px;right:4px;width:86px;height:80px;border:0;transform:rotate(8deg);opacity:.85}
+.cover:has(img[src*="gift-media/"]) img{width:55%;object-fit:contain}
