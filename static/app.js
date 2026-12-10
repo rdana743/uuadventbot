@@ -123,7 +123,8 @@ async function refresh(){
   }
   if(state){$('nav').hidden=false;$('.progress').hidden=false}
 }
-navigate('today');refresh();
+const entrySection=new URLSearchParams(location.search).get('section') || location.hash.slice(1);
+navigate(pages.includes(entrySection) ? entrySection : 'today');refresh();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 function scheduleMidnight(){
   const now=Date.now(), day=86400000, offset=3*3600000;

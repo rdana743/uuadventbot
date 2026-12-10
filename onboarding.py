@@ -1,0 +1,157 @@
+"""Persistent Telegram qualification flow and reminders."""
+import json
+import re
+import time
+from datetime import date, datetime, timedelta
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+DEFAULT = dict(enabled=False, policy="", consent="Ознакомьтесь с политикой обработки данных и подтвердите согласие.",
+               contact="Как с вами связаться?", contact_mode="either",
+               direction="Какое направление вам интересно?", directions=["Дизайн","Кино и анимация","Музыка","Архитектура","Современное искусство","Игры","Образование"],
+               track="Для кого вы подбираете программу?", tracks=[
+                   dict(key="teen",label="Для подростка или ребёнка",name="Uteens / UNIKA",anchor="calendar"),
+                   dict(key="higher",label="Поступаю после 11 класса или колледжа",name="Высшее образование",anchor="calendar"),
+                   dict(key="adult",label="Взрослый, 23+",name="Программы для взрослых",anchor="calendar")],
+               reminder="Вы можете продолжить с того же шага. Вернитесь в чат и выберите ответ.",
+               delay=0, hour=-1, bonus="Ваш подарок: {подарок}", tomorrow="Завтра откроется окошко «{окошко}».",
+               daily="Сегодня уже доступно окошко «{окошко}».")
+AGREE="Согласен с политикой"
+SWITCH="Сменить образовательный трек"
+OPEN="Открыть мини-приложение"
+STOP="/stop"
+
+
+def init(db):
+    db.executescript("""
+      CREATE TABLE IF NOT EXISTS funnel_config(id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS funnel_people(uid INTEGER PRIMARY KEY REFERENCES users(id), stage TEXT NOT NULL,
+        agreed TEXT, policy TEXT, phone TEXT, email TEXT, direction TEXT, track TEXT, age_group TEXT, changed INTEGER NOT NULL,
+        crm_status TEXT, paused INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS funnel_hosts(day INTEGER PRIMARY KEY REFERENCES gifts(day),name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS funnel_notices(uid INTEGER, kind TEXT, due INTEGER, expires INTEGER, body TEXT,
+        status TEXT DEFAULT 'queued', PRIMARY KEY(uid,kind));
+      CREATE INDEX IF NOT EXISTS funnel_due ON funnel_notices(status,due);
+    """)
+
+
+def config(db):
+    row=db.execute("SELECT payload FROM funnel_config WHERE id=1").fetchone()
+    return json.loads(row[0]) if row else DEFAULT
+
+
+def save(db,c):
+    if not isinstance(c,dict) or set(c)!=set(DEFAULT): raise ValueError("Проверьте поля сценария")
+    if type(c["enabled"])!=bool or c["contact_mode"] not in ("either","both","phone","email"): raise ValueError("Проверьте режим контакта")
+    for k in ("consent","contact","direction","track","reminder","bonus","tomorrow","daily"):
+        if not isinstance(c[k],str) or not 1<=len(c[k].strip())<=2000: raise ValueError("Заполните тексты сообщений")
+    if not isinstance(c["policy"],str) or (c["enabled"] or c["policy"]) and (urlsplit(c["policy"]).scheme!="https" or not urlsplit(c["policy"]).hostname):
+        raise ValueError("Укажите HTTPS-ссылку на политику")
+    if not isinstance(c["directions"],list) or not 1<=len(c["directions"])<=30 or any(not isinstance(x,str) or not 1<=len(x.strip())<=64 for x in c["directions"]) or len(set(c["directions"]))!=len(c["directions"]):
+        raise ValueError("Проверьте список направлений")
+    if not isinstance(c["tracks"],list) or len(c["tracks"])!=3: raise ValueError("Нужны три ветки")
+    for t,original in zip(c["tracks"],DEFAULT["tracks"]):
+        if not isinstance(t,dict) or t.get("key")!=original["key"] or t.get("anchor") not in ("today","calendar","collection") or any(not isinstance(t.get(k),str) or not 1<=len(t[k].strip())<=64 for k in ("name","label")): raise ValueError("Проверьте настройки веток")
+    if len({t["label"] for t in c["tracks"]})!=3: raise ValueError("Ответы веток должны различаться")
+    if type(c["delay"])!=int or not 0<=c["delay"]<=10080 or type(c["hour"])!=int or not -1<=c["hour"]<=23:raise ValueError("Проверьте время напоминаний")
+    db.execute("INSERT OR REPLACE INTO funnel_config VALUES(1,?)",(json.dumps(c,ensure_ascii=False),))
+
+
+def notice(db,uid,kind,due,body,expires):
+    db.execute("INSERT OR IGNORE INTO funnel_notices(uid,kind,due,expires,body) VALUES(?,?,?,?,?)",(uid,kind,due,expires,body))
+
+
+def reply(db,user,msg,start,app_url):
+    c=config(db)
+    if not c["enabled"]: return None
+    uid=user["id"]
+    row=db.execute("SELECT * FROM funnel_people WHERE uid=?",(uid,)).fetchone()
+    if not row and not start:return None
+    now=int(time.time())
+    if not row:
+        db.execute("INSERT INTO funnel_people(uid,stage,changed) VALUES(?,'consent',?)",(uid,now))
+    row=dict(db.execute("SELECT * FROM funnel_people WHERE uid=?",(uid,)).fetchone())
+    stage=row["stage"]
+    text=msg.get("text","").strip()
+    if text==STOP:
+        db.execute("UPDATE funnel_people SET paused=1 WHERE uid=?",(uid,))
+        db.execute("DELETE FROM funnel_notices WHERE uid=? AND status='queued'",(uid,))
+        return {"text":"Напоминания остановлены. Чтобы продолжить, нажмите /start.","reply_markup":{"remove_keyboard":True}}
+    if row["paused"] and not start:return {"text":"Чтобы продолжить, нажмите /start."}
+    if start:db.execute("UPDATE funnel_people SET paused=0 WHERE uid=?",(uid,))
+    prefix=""
+    if not start:
+        if stage=="consent" and text==AGREE:
+            db.execute("UPDATE funnel_people SET agreed=?,policy=? WHERE uid=?",(datetime.now().astimezone().isoformat(),c["consent"]+"\n"+c["policy"],uid))
+            stage="contact"
+        elif stage=="contact":
+            shared=msg.get("contact") or {}
+            phone=shared.get("phone_number","") if shared.get("user_id")==msg["from"]["id"] else text
+            phone=re.sub(r"[()\s-]","",phone)
+            email=text if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",text) and len(text)<=254 else None
+            if re.fullmatch(r"\+?\d{7,15}",phone) and c["contact_mode"]!="email":
+                row["phone"]=phone
+            elif email and c["contact_mode"]!="phone":row["email"]=email
+            else: prefix="Проверьте формат контакта. "
+            db.execute("UPDATE funnel_people SET phone=?,email=? WHERE uid=?",(row["phone"],row["email"],uid))
+            if (row["phone"] and row["email"]) or (c["contact_mode"]!="both" and (row["phone"] or row["email"])):
+                stage="direction"
+                db.execute("UPDATE funnel_people SET crm_status='pending' WHERE uid=?",(uid,))
+        elif stage=="direction" and text in c["directions"]:
+            db.execute("UPDATE funnel_people SET direction=? WHERE uid=?",(text,uid))
+            stage="track"
+        elif stage=="track":
+            chosen=next((t for t in c["tracks"] if t["label"]==text),None)
+            if chosen:
+                row["track"]=chosen["key"]
+                db.execute("UPDATE funnel_people SET track=?,age_group=COALESCE(age_group,?) WHERE uid=?",(row["track"],chosen["label"],uid))
+                stage="ready"
+        elif stage=="ready" and text==SWITCH:stage="track"
+    if stage!=row["stage"] or start:
+        db.execute("UPDATE funnel_people SET stage=?,changed=? WHERE uid=?",(stage,now,uid))
+        db.execute("DELETE FROM funnel_notices WHERE uid=? AND kind='step' ",(uid,))
+        if c["delay"] and stage!="ready":notice(db,uid,"step",now+60*c["delay"],c["reminder"],now+60*c["delay"]+86400)
+    if stage=="consent":body=c["consent"]+"\n"+c["policy"];buttons=[AGREE]
+    elif stage=="contact":
+        body=c["contact"]
+        if c["contact_mode"]=="either":body+=" Отправьте телефон или email."
+        else:body+=" Отправьте "+("email." if c["contact_mode"]=="email" or row["phone"] else "телефон.")
+        buttons=[] if c["contact_mode"]=="email" or row["phone"] else [{"text":"Поделиться телефоном","request_contact":True}]
+    elif stage=="direction":body=c["direction"];buttons=c["directions"]
+    elif stage=="track":body=c["track"];buttons=[t["label"] for t in c["tracks"]]
+    else:
+        t=next(t for t in c["tracks"] if t["key"]==row["track"])
+        body=t["name"]+" · "+(row["direction"] or "")
+        if text==OPEN:
+            return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":"Перейти в мини-приложение","web_app":{"url":app_url+"?section="+t["anchor"]}}]]}}
+        buttons=[OPEN,SWITCH]
+    markup={"keyboard":[[b if isinstance(b,dict) else {"text":b}] for b in buttons],"resize_keyboard":True,"is_persistent":True} if buttons else {"remove_keyboard":True}
+    return {"text":prefix+body,"reply_markup":markup}
+
+
+def profile(db,uid):
+    r=db.execute("SELECT direction,track,age_group FROM funnel_people WHERE uid=? AND stage='ready'",(uid,)).fetchone()
+    return dict(r) if r else None
+
+
+def reward(db,uid,day):
+    c=config(db)
+    if not c["enabled"] or not db.execute("SELECT 1 FROM funnel_people WHERE uid=? AND stage='ready' AND paused=0",(uid,)).fetchone():return
+    now=int(time.time())
+    gift=db.execute("SELECT reward FROM gifts WHERE day=?",(day,)).fetchone()
+    notice(db,uid,f"bonus:{day}",now,c["bonus"].replace("{подарок}",gift[0]),now+86400)
+    settings=dict(db.execute("SELECT key,value FROM settings"))
+    start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))
+    tz=ZoneInfo("Europe/Moscow")
+    today=datetime.now(tz).date()
+    next_day=max(2,(today-start).days+2)
+    next_gift=db.execute("SELECT day,title FROM gifts WHERE active=1 AND day BETWEEN ? AND ? ORDER BY day LIMIT 1",
+                         (next_day,int(settings["campaign_days"]))).fetchone()
+    if not next_gift:return
+    n,title=next_gift
+    host=db.execute("SELECT name FROM funnel_hosts WHERE day=?",(n,)).fetchone()
+    if host and host[0]: title+=" · "+host[0]
+    opens=start+timedelta(days=n-1)
+    midnight=int(datetime.combine(opens,datetime.min.time(),tzinfo=tz).timestamp())
+    notice(db,uid,f"tomorrow:{n}",max(now+1,midnight-86400),c["tomorrow"].replace("{окошко}",title),midnight)
+    if c["hour"]>=0:notice(db,uid,f"daily:{n}",midnight+3600*c["hour"],c["daily"].replace("{окошко}",title),midnight+86400)

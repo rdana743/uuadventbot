@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from advent_analytics import report as analytics_report
 
+import onboarding
 import mailing_content
 import admin_access
 import base64
@@ -78,6 +79,7 @@ def valid_flow(steps):
 def init_db():
     with DB_LOCK, connect() as db:
         admin_access.initialize(db)
+        onboarding.init(db)
         db.executescript("""
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gifts (
@@ -226,6 +228,7 @@ def grant_reward(db, uid, day, completed_task=True):
     if db.execute("INSERT OR IGNORE INTO claims VALUES(?,?,?)",(uid,day,iso_now())).rowcount:
         if completed_task: track(db,uid,"task_complete",day)
         track(db,uid,"gift_claim",day)
+        onboarding.reward(db,uid,day)
 
 def rowdict(row): return dict(row) if row else None
 
@@ -271,6 +274,38 @@ def process_mailings():
                            ((file_id,cid,pos) for pos,file_id in enumerate(file_ids)))
             db.execute("UPDATE mailing_jobs SET status=? WHERE campaign_id=? AND chat_id=?",(outcome,cid,chat))
         time.sleep(delay)
+
+def process_funnel_notices():
+    while True:
+        try:
+            now=int(time.time())
+            with connect() as db:
+                row=db.execute("""SELECT n.uid,n.kind,n.body,u.telegram_id FROM funnel_notices n
+                    JOIN users u ON n.uid=u.id JOIN funnel_people p ON p.uid=n.uid
+                    WHERE p.paused=0 AND n.status='queued' AND n.due<=? AND n.expires>?
+                    ORDER BY n.due,n.rowid LIMIT 1""",(now,now)).fetchone() if onboarding.config(db)["enabled"] else None
+                if row and row["kind"].startswith("daily:") and db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(row["uid"],row["kind"].split(":")[1])).fetchone():
+                    db.execute("UPDATE funnel_notices SET status='skipped' WHERE uid=? AND kind=?",(row["uid"],row["kind"]))
+                    row=None
+                if row:
+                    db.execute("UPDATE funnel_notices SET status='inflight' WHERE uid=? AND kind=?",(row["uid"],row["kind"]))
+            if not row:
+                time.sleep(3)
+                continue
+            status="sent"
+            retry_at=now
+            try:
+                mailing_content.send(row["telegram_id"],row["body"],"[]",[],os.environ.get("TELEGRAM_SEND_RELAY"),os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN)
+            except urllib.error.HTTPError as error:
+                status="failed"
+                if error.code==429:
+                    retry_at=now+int(json.load(error).get("parameters",{}).get("retry_after",60))
+                    status="queued"
+            except (OSError,ValueError,KeyError):status="failed"
+            with connect() as db:
+                db.execute("UPDATE funnel_notices SET status=?,due=? WHERE uid=? AND kind=? AND status='inflight'",(status,retry_at,row["uid"],row["kind"]))
+        except (sqlite3.Error,OSError,ValueError):time.sleep(3)
+
 
 def mailing_selection(audience, sources):
     conditions, params = [], []
@@ -390,7 +425,11 @@ class Handler(BaseHTTPRequestHandler):
                 cfg=settings(db); available=day_state(db,user); gifts=db.execute("SELECT * FROM gifts WHERE active=1 AND day<=? ORDER BY day",(int(cfg["campaign_days"]),)).fetchall()
                 claims={x["day"] for x in db.execute("SELECT day FROM claims WHERE user_id=?",(user["id"],))}
                 statuses=dict(db.execute("SELECT day,status FROM submissions WHERE user_id=?",(user["id"],)))
-                return self.json({"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
+                return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
+            if path=="/api/admin/funnel":
+                counts=dict(db.execute("SELECT stage,count(*) FROM funnel_people GROUP BY stage"))
+                pending=db.execute("SELECT count(*) FROM funnel_people WHERE crm_status='pending'").fetchone()[0]
+                return self.json({"config":onboarding.config(db),"counts":counts,"pending":pending})
             if path=="/api/admin/flow":
                 return self.json({"steps":read_flow(db)})
             if path=="/api/admin/submissions":
@@ -413,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[dict(r) for r in db.execute("SELECT id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param FROM users ORDER BY id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
-                return self.json({"gifts":[dict(r) for r in db.execute("SELECT * FROM gifts ORDER BY day")],"settings":settings(db)})
+                return self.json({"gifts":[dict(r) for r in db.execute("SELECT g.*,COALESCE(h.name,'') AS host FROM gifts g LEFT JOIN funnel_hosts h ON h.day=g.day ORDER BY g.day")],"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
         path=self.route_path()
@@ -425,18 +464,25 @@ class Handler(BaseHTTPRequestHandler):
             msg=update.get("message",{})
             chat=msg.get("chat",{})
             words=msg.get("text","").split(maxsplit=1)
-            if chat.get("type")!="private" or not words:
+            if chat.get("type")!="private" or (not words and not msg.get("contact")):
                 return self.json({"ok":True})
             with DB_LOCK, connect() as db:
                 if not db.execute("INSERT OR IGNORE INTO telegram_updates VALUES(?)",(update["update_id"],)).rowcount:
                     return self.json({"ok":True})
-                if words[0].split("@")[0]=="/start":
+                start=bool(words and words[0].split("@")[0]=="/start")
+                if start:
                     style=words[1].removeprefix("wishinvite-") if len(words)>1 and words[1].startswith("wishinvite-") else None
                     if style in WISH_INVITES:
                         content=wish_message(style)
                         return self.json({"method":"sendMessage","chat_id":chat["id"],"text":content["message_text"],
                                           "parse_mode":"HTML","link_preview_options":content["link_preview_options"]})
-                    create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
+                    user,_=create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
+                else:
+                    user=db.execute("SELECT * FROM users WHERE telegram_id=?",(str(msg["from"]["id"]),)).fetchone()
+                if user:
+                    response=onboarding.reply(db,user,msg,start,APP_URL)
+                    if response:return self.json({"method":"sendMessage","chat_id":chat["id"],**response})
+                if start:
                     steps, pos = read_flow(db), 0
                 else:
                     dialog=db.execute("SELECT steps,pos FROM bot_dialog WHERE chat=?",(chat["id"],)).fetchone()
@@ -563,6 +609,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
                 db.execute("UPDATE gifts SET task_mode=? WHERE day=?",(mode,day))
+                if "host" in gift:
+                    db.execute("INSERT OR REPLACE INTO funnel_hosts VALUES(?,?)",(day,str(gift["host"]).strip()[:100]))
                 if image is not None:
                     path=""
                     if image:
@@ -571,6 +619,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         db.execute("DELETE FROM gift_media WHERE day=?",(day,))
                     db.execute("UPDATE gifts SET image_url=? WHERE day=?",(path,day))
+                return self.json({"ok":True})
+            if path=="/api/admin/funnel":
+                try: onboarding.save(db,data)
+                except ValueError as exc: return self.json({"error":str(exc)},400)
                 return self.json({"ok":True})
             if path=="/api/admin/flow":
                 steps=data.get("steps")
@@ -629,5 +681,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     init_db(); print(f"Advent mini app on http://localhost:{PORT} | admin key: {ADMIN_KEY if ADMIN_KEY=='local-advent-admin' else '[configured]'}")
+    if BOT_TOKEN: threading.Thread(target=process_funnel_notices,daemon=True).start()
     threading.Thread(target=process_mailings,daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1",PORT),Handler).serve_forever()
