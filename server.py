@@ -110,6 +110,9 @@ def init_db():
         db.execute("CREATE TABLE IF NOT EXISTS telegram_updates (id INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE IF NOT EXISTS bot_flow(id INTEGER PRIMARY KEY, steps TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS bot_dialog(chat INTEGER PRIMARY KEY, steps TEXT NOT NULL, pos INTEGER NOT NULL)")
+        if "gift_dm" not in {r["name"] for r in db.execute("PRAGMA table_info(gifts)")}:
+            db.execute("ALTER TABLE gifts ADD COLUMN gift_dm TEXT NOT NULL DEFAULT 'off'")
+            db.execute("UPDATE gifts SET gift_dm='scenario'")
         if "task_mode" not in {row["name"] for row in db.execute("PRAGMA table_info(gifts)")}:
             db.execute("ALTER TABLE gifts ADD COLUMN task_mode TEXT NOT NULL DEFAULT 'text'")
         if "image_url" not in {row["name"] for row in db.execute("PRAGMA table_info(gifts)")}:
@@ -305,9 +308,9 @@ def process_funnel_notices():
             now=int(time.time())
             with connect() as db:
                 row=db.execute("""SELECT n.uid,n.kind,n.body,u.telegram_id FROM funnel_notices n
-                    JOIN users u ON n.uid=u.id JOIN funnel_people p ON p.uid=n.uid
-                    WHERE p.paused=0 AND n.status='queued' AND n.due<=? AND n.expires>?
-                    AND (n.kind!='step' OR (p.agreed IS NOT NULL AND p.stage NOT IN ('ready','consent') AND ?)) ORDER BY n.due,n.rowid LIMIT 1""",(now,now,onboarding.daytime(now)==now)).fetchone() if onboarding.config(db)["enabled"] else None
+                    JOIN users u ON n.uid=u.id LEFT JOIN funnel_people p ON p.uid=n.uid
+                    WHERE coalesce(p.paused,0)=0 AND (n.kind LIKE 'gift:%' OR (? AND p.uid IS NOT NULL)) AND n.status='queued' AND n.due<=? AND n.expires>?
+                    AND (n.kind!='step' OR (p.agreed IS NOT NULL AND p.stage NOT IN ('ready','consent') AND ?)) ORDER BY n.due,n.rowid LIMIT 1""",(onboarding.config(db)["enabled"],now,now,onboarding.daytime(now)==now)).fetchone()
                 if row and row["kind"].startswith("daily:") and db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(row["uid"],row["kind"].split(":")[1])).fetchone():
                     db.execute("UPDATE funnel_notices SET status='skipped' WHERE uid=? AND kind=?",(row["uid"],row["kind"]))
                     row=None
@@ -623,6 +626,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"error":"Укажите задание, режим проверки и подарок"},400)
                 if gift.get("action_url") and not valid_link(gift["action_url"]):
                     return self.json({"error":"Ссылка подарка должна начинаться с https://"},400)
+                if "gift_dm" in gift and gift["gift_dm"] not in ("on","off","scenario"):
+                    return self.json({"error":"Выберите режим доставки подарка"},400)
                 image=gift.get("image")
                 if image is not None and image!="":
                     try:
@@ -635,6 +640,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("""INSERT INTO gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
                 db.execute("UPDATE gifts SET task_mode=? WHERE day=?",(mode,day))
+                if "gift_dm" in gift:
+                    db.execute("UPDATE gifts SET gift_dm=? WHERE day=?",(gift["gift_dm"],day))
                 if "host" in gift:
                     db.execute("INSERT OR REPLACE INTO funnel_hosts VALUES(?,?)",(day,str(gift["host"]).strip()[:100]))
                 if image is not None:

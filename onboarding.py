@@ -149,10 +149,20 @@ def profile(db,uid):
 
 def reward(db,uid,day):
     c=config(db)
-    if not c["enabled"] or not db.execute("SELECT 1 FROM funnel_people WHERE uid=? AND stage='ready' AND paused=0",(uid,)).fetchone():return
+    person=db.execute("SELECT stage,paused FROM funnel_people WHERE uid=?",(uid,)).fetchone()
+    if person and person["paused"]: return
+    qualified=c["enabled"] and person and person["stage"]=="ready"
     now=int(time.time())
-    gift=db.execute("SELECT reward FROM gifts WHERE day=?",(day,)).fetchone()
-    notice(db,uid,f"bonus:{day}",now,c["bonus"].replace("{подарок}",gift[0]),now+86400)
+    gift=db.execute("SELECT gift_dm,reward,action_url FROM gifts WHERE day=?",(day,)).fetchone()
+    if gift["gift_dm"]=="on" or (gift["gift_dm"]=="scenario" and qualified):
+        template=c["bonus"]
+        if "{подарок}" not in template: template+="\n{подарок}"
+        body=template.replace("{подарок}",gift["reward"])
+        if gift["action_url"]: body+="\n\n"+gift["action_url"]
+        if len(body)>4096:
+            body=f"Твой подарок за окошко №{day} уже в разделе «Мои подарки» мини-приложения."
+        notice(db,uid,f"gift:{day}",now,body,now+86400)
+    if not qualified:return
     settings=dict(db.execute("SELECT key,value FROM settings"))
     start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))
     tz=ZoneInfo("Europe/Moscow")
