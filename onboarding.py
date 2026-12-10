@@ -6,15 +6,15 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-DEFAULT = dict(enabled=False, policy="", consent="Ознакомьтесь с политикой обработки данных и подтвердите согласие.",
-               contact="Как с вами связаться?", contact_mode="either",
+DEFAULT = dict(enabled=True, policy="https://u.university/privacy-policy/", consent="Ознакомьтесь с политикой обработки данных и подтвердите согласие.",
+               contact="Нажмите «Поделиться контактом», чтобы передать свой номер телефона Universal University.", contact_mode="phone",
                direction="Какое направление вам интересно?", directions=["Дизайн","Кино и анимация","Музыка","Архитектура","Современное искусство","Игры","Образование"],
                track="Для кого вы подбираете программу?", tracks=[
                    dict(key="teen",label="Для подростка или ребёнка",name="Uteens / UNIKA",anchor="calendar"),
                    dict(key="higher",label="Поступаю после 11 класса или колледжа",name="Высшее образование",anchor="calendar"),
-                   dict(key="adult",label="Взрослый, 23+",name="Программы для взрослых",anchor="calendar")],
+                   dict(key="adult",label="Взрослый, 23+",name="Программы для взрослых",anchor="today")],
                reminder="Вы можете продолжить с того же шага. Вернитесь в чат и выберите ответ.",
-               delay=0, hour=-1, bonus="Ваш подарок: {подарок}", tomorrow="Завтра откроется окошко «{окошко}».",
+               delay=1440, hour=-1, bonus="Ваш подарок: {подарок}", tomorrow="Завтра откроется окошко «{окошко}».",
                daily="Сегодня уже доступно окошко «{окошко}».")
 AGREE="Согласен с политикой"
 SWITCH="Сменить образовательный трек"
@@ -37,12 +37,16 @@ def init(db):
 
 def config(db):
     row=db.execute("SELECT payload FROM funnel_config WHERE id=1").fetchone()
-    return json.loads(row[0]) if row else DEFAULT
+    if not row: return DEFAULT
+    c=json.loads(row[0])
+    c["contact_mode"]="phone"
+    c["tracks"][-1]["anchor"]="today"
+    return c
 
 
 def save(db,c):
     if not isinstance(c,dict) or set(c)!=set(DEFAULT): raise ValueError("Проверьте поля сценария")
-    if type(c["enabled"])!=bool or c["contact_mode"] not in ("either","both","phone","email"): raise ValueError("Проверьте режим контакта")
+    if type(c["enabled"])!=bool or c["contact_mode"] != "phone": raise ValueError("Проверьте режим контакта")
     for k in ("consent","contact","direction","track","reminder","bonus","tomorrow","daily"):
         if not isinstance(c[k],str) or not 1<=len(c[k].strip())<=2000: raise ValueError("Заполните тексты сообщений")
     if not isinstance(c["policy"],str) or (c["enabled"] or c["policy"]) and (urlsplit(c["policy"]).scheme!="https" or not urlsplit(c["policy"]).hostname):
@@ -59,6 +63,13 @@ def save(db,c):
 
 def notice(db,uid,kind,due,body,expires):
     db.execute("INSERT OR IGNORE INTO funnel_notices(uid,kind,due,expires,body) VALUES(?,?,?,?,?)",(uid,kind,due,expires,body))
+
+
+def daytime(timestamp):
+    local=datetime.fromtimestamp(timestamp,ZoneInfo("Europe/Moscow"))
+    if 11<=local.hour<19: return timestamp
+    if local.hour>=19: local+=timedelta(days=1)
+    return int(local.replace(hour=11,minute=0,second=0,microsecond=0).timestamp())
 
 
 def reply(db,user,msg,start,app_url):
@@ -82,21 +93,16 @@ def reply(db,user,msg,start,app_url):
     prefix=""
     if not start:
         if stage=="consent" and text==AGREE:
-            db.execute("UPDATE funnel_people SET agreed=?,policy=? WHERE uid=?",(datetime.now().astimezone().isoformat(),c["consent"]+"\n"+c["policy"],uid))
+            db.execute("UPDATE funnel_people SET agreed=?,policy=? WHERE uid=?",(datetime.now(ZoneInfo("Europe/Moscow")).isoformat(),row["policy"] or c["consent"]+"\n"+c["policy"],uid))
             stage="contact"
         elif stage=="contact":
             shared=msg.get("contact") or {}
-            phone=shared.get("phone_number","") if shared.get("user_id")==msg["from"]["id"] else text
-            phone=re.sub(r"[()\s-]","",phone)
-            email=text if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",text) and len(text)<=254 else None
-            if re.fullmatch(r"\+?\d{7,15}",phone) and c["contact_mode"]!="email":
-                row["phone"]=phone
-            elif email and c["contact_mode"]!="phone":row["email"]=email
-            else: prefix="Проверьте формат контакта. "
-            db.execute("UPDATE funnel_people SET phone=?,email=? WHERE uid=?",(row["phone"],row["email"],uid))
-            if (row["phone"] and row["email"]) or (c["contact_mode"]!="both" and (row["phone"] or row["email"])):
+            phone=re.sub(r"[()\s-]","",shared.get("phone_number",""))
+            if shared.get("user_id")==msg["from"]["id"] and re.fullmatch(r"\+?[0-9]{7,15}",phone):
+                db.execute("UPDATE funnel_people SET phone=?,crm_status='pending' WHERE uid=?",("+"+phone.lstrip("+"),uid))
                 stage="direction"
-                db.execute("UPDATE funnel_people SET crm_status='pending' WHERE uid=?",(uid,))
+            else:
+                prefix="Нужен ваш собственный контакт из Telegram. "
         elif stage=="direction" and text in c["directions"]:
             db.execute("UPDATE funnel_people SET direction=? WHERE uid=?",(text,uid))
             stage="track"
@@ -109,21 +115,23 @@ def reply(db,user,msg,start,app_url):
         elif stage=="ready" and text==SWITCH:stage="track"
     if stage!=row["stage"] or start:
         db.execute("UPDATE funnel_people SET stage=?,changed=? WHERE uid=?",(stage,now,uid))
-        db.execute("DELETE FROM funnel_notices WHERE uid=? AND kind='step' ",(uid,))
-        if c["delay"] and stage!="ready":notice(db,uid,"step",now+60*c["delay"],c["reminder"],now+60*c["delay"]+86400)
-    if stage=="consent":body=c["consent"]+"\n"+c["policy"];buttons=[AGREE]
+        db.execute("DELETE FROM funnel_notices WHERE uid=? AND kind='step' AND status='queued'",(uid,))
+        if c["delay"] and stage not in ("ready","consent"):
+            due=daytime(now+60*c["delay"])
+            notice(db,uid,"step",due,c["reminder"]+"\n\nОтключить напоминания — /stop.",due+86400)
+    if stage=="consent":
+        body=c["consent"]+"\n"+c["policy"];buttons=[AGREE]
+        db.execute("UPDATE funnel_people SET policy=? WHERE uid=? AND agreed IS NULL",(body,uid))
     elif stage=="contact":
         body=c["contact"]
-        if c["contact_mode"]=="either":body+=" Отправьте телефон или email."
-        else:body+=" Отправьте "+("email." if c["contact_mode"]=="email" or row["phone"] else "телефон.")
-        buttons=[] if c["contact_mode"]=="email" or row["phone"] else [{"text":"Поделиться телефоном","request_contact":True}]
+        buttons=[{"text":"Поделиться контактом","request_contact":True}]
     elif stage=="direction":body=c["direction"];buttons=c["directions"]
     elif stage=="track":body=c["track"];buttons=[t["label"] for t in c["tracks"]]
     else:
         t=next(t for t in c["tracks"] if t["key"]==row["track"])
         body=t["name"]+" · "+(row["direction"] or "")
         if text==OPEN:
-            return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":"Перейти в мини-приложение","web_app":{"url":app_url+"?section="+t["anchor"]}}]]}}
+            return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":"Перейти в мини-приложение","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]}}]]}}
         buttons=[OPEN,SWITCH]
     markup={"keyboard":[[b if isinstance(b,dict) else {"text":b}] for b in buttons],"resize_keyboard":True,"is_persistent":True} if buttons else {"remove_keyboard":True}
     return {"text":prefix+body,"reply_markup":markup}

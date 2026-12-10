@@ -1,10 +1,10 @@
 const journeyForm=$('#journey-form');
 const fieldDefs=[
  ['policy','Ссылка на политику','url'],['consent','Согласие с политикой'],
- ['contact','Запрос контакта'],['contact_mode','Какие контакты собрать',{either:'Телефон или email',both:'Телефон и email',phone:'Только телефон',email:'Только email'}],
+ ['contact','Запрос контакта'],['contact_mode','Какие контакты собрать',{phone:'Свой контакт через кнопку Telegram'}],
  ['direction','Вопрос о направлении'],['directions','Направления, по одному в строке'],
  ['track','Вопрос для выбора трека'],['reminder','Напоминание о незавершённом шаге'],
- ['delay','Через сколько минут напомнить (0 — выключено)','number'],
+ ['delay','Одно напоминание после согласия, с 11 до 19 МСК. Задержка в минутах (0 — выключено)','number'],
  ['bonus','После выдачи подарка · {подарок}'],['tomorrow','Анонс следующего дня · {окошко}'],
  ['daily','Сообщение в день открытия · {окошко}'],['hour','Час по Москве (−1 — выключено)','number']
 ];
@@ -31,7 +31,7 @@ async function loadJourney(){
     const group=document.createElement('fieldset');
     journeyField(group,t.key+'-label','Ответ участника',t.label,'text');
     journeyField(group,t.key+'-name','Название ветки',t.name,'text');
-    journeyField(group,t.key+'-anchor','Куда открыть mini-app',t.anchor,{today:'Сегодня',calendar:'Календарь',collection:'Подарки'});
+    journeyField(group,t.key+'-anchor','Куда открыть mini-app',t.anchor,t.key==='adult'?{today:'Главный экран адвента'}:{today:'Сегодня',calendar:'Календарь',collection:'Подарки'});
     $('#journey-tracks').append(group);
   }
   journeyForm.elements.enabled.checked=journey.enabled;

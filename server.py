@@ -283,7 +283,7 @@ def process_funnel_notices():
                 row=db.execute("""SELECT n.uid,n.kind,n.body,u.telegram_id FROM funnel_notices n
                     JOIN users u ON n.uid=u.id JOIN funnel_people p ON p.uid=n.uid
                     WHERE p.paused=0 AND n.status='queued' AND n.due<=? AND n.expires>?
-                    ORDER BY n.due,n.rowid LIMIT 1""",(now,now)).fetchone() if onboarding.config(db)["enabled"] else None
+                    AND (n.kind!='step' OR (p.agreed IS NOT NULL AND p.stage NOT IN ('ready','consent') AND ?)) ORDER BY n.due,n.rowid LIMIT 1""",(now,now,onboarding.daytime(now)==now)).fetchone() if onboarding.config(db)["enabled"] else None
                 if row and row["kind"].startswith("daily:") and db.execute("SELECT 1 FROM claims WHERE user_id=? AND day=?",(row["uid"],row["kind"].split(":")[1])).fetchone():
                     db.execute("UPDATE funnel_notices SET status='skipped' WHERE uid=? AND kind=?",(row["uid"],row["kind"]))
                     row=None
@@ -449,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
                 giftstats=[dict(r) for r in db.execute("SELECT g.day,g.title,COUNT(DISTINCT CASE WHEN e.event='gift_open' THEN e.user_id END) AS opens,COUNT(DISTINCT c.user_id) AS claims FROM gifts g LEFT JOIN events e ON e.day=g.day LEFT JOIN claims c ON c.day=g.day GROUP BY g.day ORDER BY g.day")]
                 return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
             if path=="/api/admin/users":
-                rows=[dict(r) for r in db.execute("SELECT id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param FROM users ORDER BY id DESC LIMIT 1000")]
+                rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
                 return self.json({"gifts":[dict(r) for r in db.execute("SELECT g.*,COALESCE(h.name,'') AS host FROM gifts g LEFT JOIN funnel_hosts h ON h.day=g.day ORDER BY g.day")],"settings":settings(db)})
