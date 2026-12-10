@@ -63,7 +63,7 @@ def connect():
         with con:
             yield con
 
-DEFAULT_FLOW = [{"text": "Привет! Это творческий адвент Universal University. За каждым окошком — небольшое задание или подарок.\n\nПервое окошко уже открыто! Второе появится не раньше 16 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nЗагляни в свой календарь ↓", "button": "Открыть мой адвент"}]
+DEFAULT_FLOW = [{"text": "Добро пожаловать в адвент Universal University. Школы кино, дизайна, музыки и других направлений собрали задания и подарки в одном календаре.\n\nПервое окошко уже открыто! Второе появится не раньше 16 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nОткрывай первое окошко.", "button": "Открыть мой адвент"}]
 
 def read_flow(db):
     row = db.execute("SELECT steps FROM bot_flow WHERE id=1").fetchone()
@@ -218,18 +218,19 @@ def returning_participant(db, user):
         LEFT JOIN claims c ON c.day=g.day AND c.user_id=?
         LEFT JOIN submissions s ON s.day=g.day AND s.user_id=?
         WHERE g.active=1 AND g.day<=? ORDER BY g.day DESC LIMIT 1""",(uid,uid,day_state(db,user))).fetchone()
-    body=f"С возвращением! Подарков в твоей коллекции: {total}."
+    body="Продолжим с твоего окошка?" if total==0 else f"С возвращением. В твоей коллекции подарков — {total}."
     if gift and gift["claimed"] is None:
         host=f" · {gift['name']}" if gift["name"] else ""
         body+=f"\n\nОкошко №{gift['day']}{host} — «{gift['title']}»."
         pending=gift["status"]=="pending"
-        if pending: body+=" Твой ответ уже на проверке."
+        if pending: body+=" Работа на проверке. Здесь появится подарок после одобрения."
         label="Посмотреть задание" if pending else "Открыть окошко"
         target=f"?section=calendar&day={gift['day']}"
     elif total:
+        body+=" Подарок из этого окошка уже там."
         label,target="Мои подарки","?section=collection"
     else:
-        body+=" Окошки появятся в календаре."
+        body="Первое окошко ещё готовится. Здесь появятся задания и подарки от школ UU."
         label,target="Открыть календарь","?section=calendar"
     return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":label,"web_app":{"url":APP_URL+target}}]]}}
 

@@ -6,19 +6,19 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-DEFAULT = dict(enabled=True, policy="https://u.university/privacy-policy/", consent="Ознакомьтесь с политикой обработки данных и подтвердите согласие.",
-               contact="Нажмите «Поделиться контактом», чтобы передать свой номер телефона Universal University.", contact_mode="phone",
-               direction="Какое направление вам интересно?", directions=["Дизайн","Кино и анимация","Музыка","Архитектура","Современное искусство","Игры","Образование"],
-               track="Для кого вы подбираете программу?", tracks=[
+DEFAULT = dict(enabled=True, policy="https://u.university/privacy-policy/", consent="Каким был бы декабрь на обложке альбома? А в одном кадре?\n\nЭто адвент Universal University. За каждым окошком — небольшое задание или подарок от наших школ. Бери идею и пробуй по-своему.\n\nДля участия прочитай политику конфиденциальности. Подтверди согласие кнопкой под сообщением.",
+               contact="Добавим в анкету твой номер. Нажми «Поделиться контактом» — Telegram спросит, можно ли передать его Universal University.", contact_mode="phone",
+               direction="Куда тебя тянет сейчас? Выбери одно направление. Окошки остальных школ тоже будут в твоём календаре.", directions=["Дизайн","Кино и анимация","Музыка","Архитектура","Современное искусство","Игры","Образование"],
+               track="Какие программы ты сейчас присматриваешь? Этот выбор можно поменять.", tracks=[
                    dict(key="teen",label="Для подростка или ребёнка",name="Uteens / UNIKA",anchor="calendar"),
                    dict(key="higher",label="Поступаю после 11 класса или колледжа",name="Высшее образование",anchor="calendar"),
                    dict(key="adult",label="Взрослый, 23+",name="Программы для взрослых",anchor="today")],
-               reminder="Вы можете продолжить с того же шага. Вернитесь в чат и выберите ответ.",
-               delay=1440, hour=-1, bonus="Ваш подарок: {подарок}", tomorrow="Завтра откроется окошко «{окошко}».",
-               daily="Сегодня уже доступно окошко «{окошко}».")
-AGREE="Согласен с политикой"
-SWITCH="Сменить образовательный трек"
-OPEN="Открыть мини-приложение"
+               reminder="Оставили для тебя закладку. Если захочешь вернуться к адвенту, нажми /start — продолжим с того же места.",
+               delay=1440, hour=-1, bonus="Из адвента — в твою коллекцию.\n\n{подарок}\n\nПодарок сохранён в разделе «Мои подарки».", tomorrow="Что за следующим окошком? Одна подсказка — «{окошко}». Загляни завтра.",
+               daily="Сегодня в календаре — «{окошко}». Окошко уже открыто. Загляни через /start.")
+AGREE="Принимаю политику"
+SWITCH="Изменить выбор"
+OPEN="К календарю"
 STOP="/stop"
 
 
@@ -92,12 +92,12 @@ def reply(db,user,msg,start,app_url):
     if text==STOP:
         db.execute("UPDATE funnel_people SET paused=1 WHERE uid=?",(uid,))
         db.execute("DELETE FROM funnel_notices WHERE uid=? AND status='queued'",(uid,))
-        return {"text":"Напоминания остановлены. Чтобы продолжить, нажмите /start.","reply_markup":{"remove_keyboard":True}}
-    if row["paused"] and not start:return {"text":"Чтобы продолжить, нажмите /start."}
+        return {"text":"Напоминания выключены. Захочешь вернуться — нажми /start.","reply_markup":{"remove_keyboard":True}}
+    if row["paused"] and not start:return {"text":"Вернуться к адвенту можно через /start."}
     if start:db.execute("UPDATE funnel_people SET paused=0 WHERE uid=?",(uid,))
     prefix=""
     if not start:
-        if stage=="consent" and text==AGREE:
+        if stage=="consent" and text in (AGREE,"Согласен с политикой"):
             db.execute("UPDATE funnel_people SET agreed=?,policy=? WHERE uid=?",(datetime.now(ZoneInfo("Europe/Moscow")).isoformat(),row["policy"] or c["consent"]+"\n"+c["policy"],uid))
             stage="contact"
         elif stage=="contact":
@@ -107,7 +107,7 @@ def reply(db,user,msg,start,app_url):
                 db.execute("UPDATE funnel_people SET phone=?,crm_status='pending' WHERE uid=?",("+"+phone.lstrip("+"),uid))
                 stage="direction"
             else:
-                prefix="Нужен ваш собственный контакт из Telegram. "
+                prefix="Для анкеты подойдёт только твой контакт из Telegram.\n\n"
         elif stage=="direction" and text in c["directions"]:
             db.execute("UPDATE funnel_people SET direction=? WHERE uid=?",(text,uid))
             stage="track"
@@ -117,7 +117,7 @@ def reply(db,user,msg,start,app_url):
                 row["track"]=chosen["key"]
                 db.execute("UPDATE funnel_people SET track=?,age_group=COALESCE(age_group,?),first_track_at=COALESCE(first_track_at,?) WHERE uid=?",(row["track"],chosen["label"],now,uid))
                 stage="ready"
-        elif stage=="ready" and text==SWITCH:stage="track"
+        elif stage=="ready" and text in (SWITCH,"Сменить образовательный трек"):stage="track"
     if stage!=row["stage"] or start:
         db.execute("UPDATE funnel_people SET stage=?,changed=? WHERE uid=?",(stage,now,uid))
         db.execute("DELETE FROM funnel_notices WHERE uid=? AND kind='step' AND status='queued'",(uid,))
@@ -134,9 +134,9 @@ def reply(db,user,msg,start,app_url):
     elif stage=="track":body=c["track"];buttons=[t["label"] for t in c["tracks"]]
     else:
         t=next(t for t in c["tracks"] if t["key"]==row["track"])
-        body=t["name"]+" · "+(row["direction"] or "")
-        if text==OPEN:
-            return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":"Перейти в мини-приложение","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]}}]]}}
+        body=f"Выбор сохранён: {row['direction']} · {t['name']}.\n\nТеперь ход за тобой. Открывай окошко и смотри, что приготовила школа."
+        if text in (OPEN,"Открыть мини-приложение"):
+            return {"text":"Открывай календарь. Внутри найдёшь задания школ и свою коллекцию подарков.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мой адвент","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]}}]]}}
         buttons=[OPEN,SWITCH]
     markup={"keyboard":[[b if isinstance(b,dict) else {"text":b}] for b in buttons],"resize_keyboard":True,"is_persistent":True} if buttons else {"remove_keyboard":True}
     return {"text":prefix+body,"reply_markup":markup}
