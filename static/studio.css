@@ -66,7 +66,7 @@ button,a,input,select,textarea{outline-offset:3px} :focus-visible{outline:2px so
 #bi-detail{margin-top:16px;border-top:1px solid var(--fine);padding-top:12px}
 .bi-rank{display:grid;grid-template-columns:minmax(0,1fr) auto 45px;gap:5px 8px;align-items:baseline;margin:12px 0;font-size:14px}.bi-rank small{text-align:right;color:#536258}.rank-track{grid-column:1/-1;background:#edf1eb;border-radius:4px;height:6px;overflow:hidden}.rank-track i{display:block;height:100%;background:#437567}#bi-funnel .rank-track i{background:#789959}
 #bi-retention{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.bi-tile{display:grid;gap:5px;padding:10px;border-radius:7px;background:color-mix(in srgb,#82bf91 var(--fill),#eff4ee);color:#214335}.bi-tile small,.bi-tile span{font-size:11px}.bi-tile b{font-size:22px}.bi-tile.unobserved{color:#647068;background:repeating-linear-gradient(135deg,#f5f6f3 0 5px,#ecefe9 5px 6px)}
-#bi-gifts td:nth-child(n+3),#tab-analytics th:nth-child(n+3){text-align:right}
+#tab-analytics :is(th,td):nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:1050px){.bi-lead{flex-direction:column}.bi-columns{display:grid;grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.bi-filters label{width:100%}.report-heading{gap:8px}.bi-lead{gap:8px}#bi-conversion{padding:18px}.bi-ring{width:58px}#bi-kpis{padding:14px 0}#bi-kpis article{padding:0 8px}#bi-kpis span,#bi-kpis small{font-size:11px}#bi-retention{grid-template-columns:repeat(4,minmax(0,1fr))}.bi-tile{padding:8px}.bi-columns{gap:12px}}
 
