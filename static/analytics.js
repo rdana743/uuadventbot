@@ -77,6 +77,12 @@ function renderAnalytics(data) {
   $('#bi-retention').innerHTML = data.retention.map(r => `<div class="bi-tile ${r.eligible?'':'unobserved'}" style="--fill:${r.eligible ? 8+65*r.returned/r.eligible : 0}%"><small>День ${r.day}</small>
     <b>${percent(r.returned,r.eligible)}</b><span>${r.eligible ? r.returned+' из '+r.eligible : 'Нет данных'}</span></div>`).join('');
   $('#bi-sources').innerHTML = ranking(data.sources.map(r=>[sourceTitle(r.source),r.users]),data.users) || '<p>Нет источников</p>';
-  $('#bi-funnel').innerHTML = ranking([['Запустили бота',data.users],['Открыли календарь',data.calendars],['Открыли окошко',data.opens],['Забрали подарок',data.claimed]],data.users);
+  const stages=[['started','Запустили бота'],['agreed','Подтвердили согласие'],['contact','Передали контакт'],['track','Выбрали трек'],['opened','Открыли mini-app'],['gift','Забрали первый подарок']];
+  const funnel=data.first_gift_funnel;
+  $('#bi-funnel').innerHTML=stages.map(([key,label],i)=>{
+    const count=funnel[key];
+    const conversion=i?percent(count,funnel[stages[i-1][0]]):'—';
+    return `<div class="bi-rank"><span>${label}</span><b>${count}</b><small>${conversion}</small><div class="rank-track"><i style="width:${funnel.started?100*count/funnel.started:0}%"></i></div></div>`;
+  }).join('');
   $('#bi-gifts').innerHTML = data.gifts.map(g=>`<tr><td>${g.day}</td><td>${escape(g.title)}</td><td>${g.opens}</td><td>${g.claims}</td></tr>`).join('');
 }

@@ -44,6 +44,22 @@ def report(db, source, period, today):
                     WHERE e.event IN ('calendar_view','gift_open') GROUP BY e.event""")
     counts = {r['event']: r['n'] for r in steps}
     claimed = rows("SELECT count(DISTINCT user_id) AS n FROM claims JOIN cohort c ON c.id=user_id")[0]['n']
+    # funnel_people is created only on a bot start, including for a pre-existing app user.
+    funnel = rows(""", views_after_track AS (
+        SELECT e.user_id, min(e.created_at) AS opened_at FROM events e
+        JOIN cohort c ON c.id=e.user_id JOIN funnel_people p ON p.uid=c.id
+        WHERE e.event='calendar_view' AND CAST(strftime('%s',e.created_at) AS INTEGER)>=p.first_track_at
+        GROUP BY e.user_id
+    ), first_gifts AS (
+        SELECT user_id,min(claimed_at) AS claimed_at FROM claims
+        JOIN cohort c ON c.id=user_id GROUP BY user_id
+    ) SELECT count(*) AS started, count(p.agreed) AS agreed,
+        count(CASE WHEN p.agreed IS NOT NULL AND p.phone IS NOT NULL THEN 1 END) AS contact,
+        count(CASE WHEN p.agreed IS NOT NULL AND p.phone IS NOT NULL AND p.first_track_at IS NOT NULL THEN 1 END) AS track,
+        count(CASE WHEN p.agreed IS NOT NULL AND p.phone IS NOT NULL AND v.opened_at IS NOT NULL THEN 1 END) AS opened,
+        count(CASE WHEN p.agreed IS NOT NULL AND p.phone IS NOT NULL AND f.claimed_at>=v.opened_at THEN 1 END) AS gift
+        FROM cohort c JOIN funnel_people p ON p.uid=c.id
+        LEFT JOIN views_after_track v ON v.user_id=c.id LEFT JOIN first_gifts f ON f.user_id=c.id""")[0]
     gifts = rows(""", opened AS (
         SELECT day,count(DISTINCT user_id) AS n FROM events JOIN cohort c ON c.id=user_id
         WHERE event='gift_open' GROUP BY day
@@ -51,6 +67,6 @@ def report(db, source, period, today):
         SELECT day,count(*) AS n FROM claims JOIN cohort c ON c.id=user_id GROUP BY day
     ) SELECT g.day,g.title,coalesce(o.n,0) AS opens,coalesce(e.n,0) AS claims FROM gifts g
       LEFT JOIN opened o ON o.day=g.day LEFT JOIN earned e ON e.day=g.day ORDER BY g.day""")
-    return dict(users=sum(joined.values()), calendars=counts.get('calendar_view', 0),
+    return dict(first_gift_funnel=funnel, users=sum(joined.values()), calendars=counts.get('calendar_view', 0),
                 opens=counts.get('gift_open', 0), claimed=claimed, daily=daily, retention=retention,
                 sources=sources, gifts=gifts, options=[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source")])

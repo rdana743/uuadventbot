@@ -33,6 +33,11 @@ def init(db):
         status TEXT DEFAULT 'queued', PRIMARY KEY(uid,kind));
       CREATE INDEX IF NOT EXISTS funnel_due ON funnel_notices(status,due);
     """)
+    if "first_track_at" not in {r[1] for r in db.execute("PRAGMA table_info(funnel_people)")}:
+        db.execute("ALTER TABLE funnel_people ADD COLUMN first_track_at INTEGER")
+        # For older profiles, the last known update is a conservative upper bound.
+        db.execute("UPDATE funnel_people SET first_track_at=changed WHERE track IS NOT NULL")
+
 
 
 def config(db):
@@ -110,7 +115,7 @@ def reply(db,user,msg,start,app_url):
             chosen=next((t for t in c["tracks"] if t["label"]==text),None)
             if chosen:
                 row["track"]=chosen["key"]
-                db.execute("UPDATE funnel_people SET track=?,age_group=COALESCE(age_group,?) WHERE uid=?",(row["track"],chosen["label"],uid))
+                db.execute("UPDATE funnel_people SET track=?,age_group=COALESCE(age_group,?),first_track_at=COALESCE(first_track_at,?) WHERE uid=?",(row["track"],chosen["label"],now,uid))
                 stage="ready"
         elif stage=="ready" and text==SWITCH:stage="track"
     if stage!=row["stage"] or start:

@@ -112,7 +112,13 @@ async function refresh(){
   const seq=++refreshId;
   try{
     const data=await api('me');if(seq!==refreshId)return;
-    state=data;render();if(sheet.open){const g=getGift(selectedDay);if(g?.unlocked)drawSheet(g);else sheet.close()}
+    state=data;render();
+    if(entryDay!==null){
+      const gift=getGift(entryDay);entryDay=null;
+      if(gift?.claimed)navigate('collection');
+      else if(gift?.unlocked)openGift(gift.day);
+    }
+    if(sheet.open){const g=getGift(selectedDay);if(g?.unlocked)drawSheet(g);else sheet.close()}
   }catch{
     if(state){$('#toast').textContent='Не удалось обновить календарь';setTimeout(()=>$('#toast').textContent='',3000);return}
     const inTelegram=!!tg?.initData;
@@ -123,6 +129,7 @@ async function refresh(){
   }
   if(state){$('nav').hidden=false;$('.progress').hidden=false}
 }
+let entryDay=Number(new URLSearchParams(location.search).get('day')) || null;
 const entrySection=new URLSearchParams(location.search).get('section') || location.hash.slice(1);
 navigate(pages.includes(entrySection) ? entrySection : 'today');refresh();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});

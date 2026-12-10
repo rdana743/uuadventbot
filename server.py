@@ -207,6 +207,30 @@ def create_or_touch_user(db, telegram_user, start_param):
     row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param})
     return row,True
 
+def returning_participant(db, user):
+    uid=user["id"]
+    total=db.execute("SELECT count(*) FROM claims WHERE user_id=?",(uid,)).fetchone()[0]
+    gift=db.execute("""SELECT g.day,g.title,h.name,c.day AS claimed,s.status
+        FROM gifts g LEFT JOIN funnel_hosts h ON h.day=g.day
+        LEFT JOIN claims c ON c.day=g.day AND c.user_id=?
+        LEFT JOIN submissions s ON s.day=g.day AND s.user_id=?
+        WHERE g.active=1 AND g.day<=? ORDER BY g.day DESC LIMIT 1""",(uid,uid,day_state(db,user))).fetchone()
+    body=f"С возвращением! Подарков в твоей коллекции: {total}."
+    if gift and gift["claimed"] is None:
+        host=f" · {gift['name']}" if gift["name"] else ""
+        body+=f"\n\nОкошко №{gift['day']}{host} — «{gift['title']}»."
+        pending=gift["status"]=="pending"
+        if pending: body+=" Твой ответ уже на проверке."
+        label="Посмотреть задание" if pending else "Открыть окошко"
+        target=f"?section=calendar&day={gift['day']}"
+    elif total:
+        label,target="Мои подарки","?section=collection"
+    else:
+        body+=" Окошки появятся в календаре."
+        label,target="Открыть календарь","?section=calendar"
+    return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":label,"web_app":{"url":APP_URL+target}}]]}}
+
+
 def valid_link(value):
     try:
         url=urllib.parse.urlsplit(value)
@@ -481,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
                     user=db.execute("SELECT * FROM users WHERE telegram_id=?",(str(msg["from"]["id"]),)).fetchone()
                 if user:
                     response=onboarding.reply(db,user,msg,start,APP_URL)
+                    if response and start and onboarding.profile(db,user["id"]):
+                        response=returning_participant(db,user)
                     if response:return self.json({"method":"sendMessage","chat_id":chat["id"],**response})
                 if start:
                     steps, pos = read_flow(db), 0
