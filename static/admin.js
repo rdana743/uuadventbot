@@ -53,7 +53,25 @@ function renderOverview({first,early,next_day,next_date,queue}) {
 }
 $('#ops-edit').onclick = () => setTab('gifts',1);
 $('#ops-review').onclick = () => setTab('reviews');
-function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${escape(c.body)}</p><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
+function campaignText(campaign){
+  const text=campaign.body||'';
+  const entities=JSON.parse(campaign.entities||'[]');
+  const stops=[...new Set([0,text.length,...entities.flatMap(e=>[e.offset,e.offset+e.length])])].sort((a,b)=>a-b);
+  const tags={bold:'b',italic:'i',underline:'u',strikethrough:'s'};
+  return stops.slice(1).map((end,i)=>{
+    const start=stops[i];
+    let html=escape(text.slice(start,end)).replace(/\n/g,'<br>');
+    for(const entity of entities.filter(e=>e.offset<=start && e.offset+e.length>=end)){
+      const tag=tags[entity.type];
+      if(tag)html='<'+tag+'>'+html+'</'+tag+'>';
+      else if(entity.type==='text_link' && /^https?:\/\//i.test(entity.url)){
+        html='<a href="'+escape(entity.url)+'" target="_blank" rel="noopener noreferrer">'+html+'</a>';
+      }
+    }
+    return html;
+  }).join('');
+}
+function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${campaignText(c)}</p><small>${(JSON.parse(c.filenames||'[]')).map(escape).join(' · ')}</small><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small></article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
 async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
 function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','category','teaser','body','reward','action_label','action_url','icon','task_mode'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
@@ -121,6 +139,77 @@ $('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classLis
 function fillSettings(){let f=$('#settings-form');for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])f.elements[n].value=cfg[n]||''}
 $('#settings-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={};for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])o[n]=f.elements[n].value;try{await api('/api/admin/settings','POST',o);toast('Настройки сохранены');await loadAll()}catch(err){toast(err.message)}};
 const mailingForm=$('#mailing-form');
+const mailEditor=$('#mail-editor');
+const mailFiles=[];
+const tags={B:'bold',STRONG:'bold',I:'italic',EM:'italic',U:'underline',S:'strikethrough',STRIKE:'strikethrough',A:'text_link'};
+function mailContent(){
+  let message='';
+  const entities=[];
+  function walk(node,formats){
+    if(node.nodeType===Node.TEXT_NODE){
+      const offset=message.length;
+      const text=node.textContent.replace(/\u00a0/g,' ');
+      message+=text;
+      if(text.length)for(const format of formats)entities.push({...format,offset,length:text.length});
+      return;
+    }
+    if(node.nodeName==='BR'){message+='\n';return}
+    const block=['DIV','P'].includes(node.nodeName);
+    if(block && node.previousSibling && !message.endsWith('\n'))message+='\n';
+    const type=tags[node.nodeName];
+    const active=type?[...formats.filter(f=>f.type!==type),type==='text_link'?{type,url:node.href}:{type}]:formats;
+    for(const child of node.childNodes)walk(child,active);
+    if(block && node.nextSibling && !message.endsWith('\n'))message+='\n';
+  }
+  for(const node of mailEditor.childNodes)walk(node,[]);
+  return {message,entities};
+}
+function showMailSize(){
+  const limit=mailFiles.length?1024:4096;
+  $('#mail-length').textContent=Array.from(mailContent().message).length+' / '+limit+' символов';
+}
+mailEditor.oninput=showMailSize;
+mailEditor.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))};
+mailEditor.ondrop=e=>e.preventDefault();
+for(const button of $$('.mail-tools button')){
+  button.onmousedown=e=>e.preventDefault();
+  button.onclick=()=>{
+    mailEditor.focus();
+    let url=null;
+    if(button.dataset.format==='createLink'){
+      if(!window.getSelection().toString()){toast('Выделите текст ссылки');return}
+      url=prompt('Адрес ссылки','https://');
+      if(!url)return;
+      try{if(!['http:','https:'].includes(new URL(url).protocol))throw Error()}catch{toast('Введите полный адрес ссылки');return}
+    }
+    document.execCommand('styleWithCSS',false,false);
+    document.execCommand(button.dataset.format,false,url);
+    showMailSize();
+  };
+}
+function renderMailFiles(){
+  $('#mail-file-list').replaceChildren(...mailFiles.map((file,i)=>{
+    const row=document.createElement('li'),remove=document.createElement('button');
+    remove.type='button';remove.textContent='Убрать';remove.onclick=()=>{mailFiles.splice(i,1);renderMailFiles()};
+    row.append(file.name+' ',remove);return row;
+  }));
+  showMailSize();
+}
+$('#mail-files').onchange=e=>{
+  const selected=[...mailFiles,...e.target.files];
+  e.target.value='';
+  if(selected.length>10||selected.some(f=>!f.size)||selected.reduce((sum,f)=>sum+f.size,0)>6*1024*1024){toast('До 10 непустых файлов, суммарно до 6 МБ');return}
+  mailFiles.splice(0,mailFiles.length,...selected);renderMailFiles();
+};
+function readMailFile(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve({name:file.name,data:reader.result.split(',')[1]});
+    reader.onerror=()=>reject(Error('Не удалось прочитать файл '+file.name));
+    reader.readAsDataURL(file);
+  });
+}
+showMailSize();
 let previewVersion=0, submitting=false;
 function mailingFilter(){
   return {audience:mailingForm.elements.audience.value,
@@ -164,12 +253,16 @@ mailingForm.onsubmit=async event=>{
   submitting=true;$('#send-mailing').disabled=true;
   try{
     const filter=mailingFilter();
-    const payload={...filter,title:mailingForm.elements.title.value,message:mailingForm.elements.message.value};
+    const content=mailContent(), files=[...mailFiles];
+    if(!content.message.trim()&&!files.length){toast('Введите сообщение или прикрепите файл');return}
+    if(Array.from(content.message).length>(files.length?1024:4096)){toast('Сократите текст рассылки');return}
+    const payload={...filter,title:mailingForm.elements.title.value,...content};
     const segment=mailingForm.elements.audience.selectedOptions[0].textContent;
     const names=filter.sources===null?'Все источники':filter.sources.map(s=>s||'Без метки').join(', ');
     const {recipients}=await api('/api/admin/broadcast-preview','POST',filter);
     if(!recipients){toast('Нет получателей');return}
     if(!confirm(segment+' · '+names+'\nПолучателей: '+recipients+'. Отправить рассылку?'))return;
+    payload.files=await Promise.all(files.map(readMailFile));
     const d=await api('/api/admin/broadcast','POST',payload);
     toast(d.mode==='preview'?d.message:'Рассылка поставлена в очередь. Получателей: '+d.recipients);
     summary=await api('/api/admin/summary?view=dashboard');renderSummary();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from advent_analytics import report as analytics_report
 
+import mailing_content
 import admin_access
 import base64
 import hashlib
@@ -122,6 +123,11 @@ def init_db():
             PRIMARY KEY(campaign_id,chat_id))""")
         if "sources" not in {row["name"] for row in db.execute("PRAGMA table_info(campaigns)")}:
             db.execute("ALTER TABLE campaigns ADD COLUMN sources TEXT")
+        if "entities" not in {r["name"] for r in db.execute("PRAGMA table_info(campaigns)")}:
+            db.execute("ALTER TABLE campaigns ADD COLUMN entities TEXT NOT NULL DEFAULT '[]'")
+            db.execute("ALTER TABLE campaigns ADD COLUMN filenames TEXT NOT NULL DEFAULT '[]'")
+        db.execute("""CREATE TABLE IF NOT EXISTS mailing_files(campaign_id INTEGER REFERENCES campaigns(id),
+                      pos INTEGER, name TEXT NOT NULL, content BLOB NOT NULL, telegram_file TEXT, PRIMARY KEY(campaign_id,pos))""")
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
         for idx, row in enumerate(SEED_GIFTS, 1):
@@ -235,25 +241,22 @@ def process_mailings():
                 status=CASE WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='queued') THEN 'sending'
                     WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed') THEN 'partial' ELSE 'sent' END
                 WHERE status='sending' AND EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id)""")
-            job=db.execute("""SELECT campaign_id,chat_id,body FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
+            job=db.execute("""SELECT campaign_id,chat_id,body,entities FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
                               WHERE mailing_jobs.status='queued' ORDER BY campaign_id LIMIT 1""").fetchone()
             if job:
-                cid,chat,message=job
+                cid,chat,message,entities=job
+                files=db.execute("SELECT name,telegram_file,CASE WHEN telegram_file IS NULL THEN content END AS content FROM mailing_files WHERE campaign_id=? ORDER BY pos",(cid,)).fetchall()
                 db.execute("UPDATE mailing_jobs SET status='inflight' WHERE campaign_id=? AND chat_id=?",(cid,chat))
         if not job:
             time.sleep(2)
             continue
-        endpoint=os.environ.get("TELEGRAM_SEND_RELAY")
-        headers={"Authorization":"Bearer "+os.environ.get("TELEGRAM_RELAY_SECRET","")} if endpoint else {}
-        endpoint=endpoint or f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        payload=urllib.parse.urlencode({"chat_id":chat,"text":message}).encode()
         delay=0.06
         outcome="failed"
+        file_ids=[]
         try:
-            headers["User-Agent"]="HUMA-Advent/1.0"
-            request=urllib.request.Request(endpoint,data=payload,headers=headers)
-            with urllib.request.urlopen(request,timeout=20) as response:
-                if json.load(response).get("ok"): outcome="sent"
+            file_ids=mailing_content.send(chat,message,entities,files,os.environ.get("TELEGRAM_SEND_RELAY"),
+                                          os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN)
+            outcome="sent"
         except urllib.error.HTTPError as error:
             if error.code==429:
                 try:
@@ -264,6 +267,8 @@ def process_mailings():
         except (OSError,ValueError):
             pass
         with connect() as db:
+            db.executemany("UPDATE mailing_files SET telegram_file=? WHERE campaign_id=? AND pos=?",
+                           ((file_id,cid,pos) for pos,file_id in enumerate(file_ids)))
             db.execute("UPDATE mailing_jobs SET status=? WHERE campaign_id=? AND chat_id=?",(outcome,cid,chat))
         time.sleep(delay)
 
@@ -581,23 +586,26 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
                 return self.json({"ok":True})
             if path in ("/api/admin/broadcast","/api/admin/broadcast-preview"):
-                title=str(data.get("title", "")).strip(); message=str(data.get("message", "")).strip(); audience=data.get("audience","all")
+                title=str(data.get("title", "")).strip(); message=data.get("message", ""); audience=data.get("audience","all")
                 sources=data.get("sources")
                 try: selection,params=mailing_selection(audience,sources)
                 except ValueError as error: return self.json({"error":str(error)},400)
                 if path.endswith("-preview"):
                     return self.json({"recipients":db.execute("SELECT count(*)"+selection,params).fetchone()[0]})
-                if len(message)>4096:return self.json({"error":"Максимум 4096 символов"},400)
-                if not message:return self.json({"error":"Добавьте текст рассылки"},400)
+                try: entities,files=mailing_content.validate(message,data.get("entities",[]),data.get("files",[]))
+                except ValueError as exc: return self.json({"error":str(exc)},400)
                 recipients=[row[0] for row in db.execute("SELECT u.telegram_id"+selection,params)]
                 if not recipients:return self.json({"error":"В выбранной аудитории нет получателей"},400)
                 saved_sources=json.dumps(sources,ensure_ascii=False) if sources is not None else None
-                if not BOT_TOKEN:
-                    db.execute("INSERT INTO campaigns(title,body,audience,sources,status,sent,failed,created_at) VALUES(?,?,?,?,'preview',0,0,?)",(title or "Без названия",message,audience,saved_sources,iso_now()))
-                    return self.json({"ok":True,"mode":"preview","recipients":len(recipients),"message":"Рассылка сохранена как черновик. Добавьте TELEGRAM_BOT_TOKEN для отправки."})
-                if APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
+                if BOT_TOKEN and APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
                     return self.json({"error":"Канал отправки ещё не подключён"},503)
-                cur=db.execute("INSERT INTO campaigns(title,body,audience,sources,status,created_at) VALUES(?,?,?,?,'sending',?)",(title or "Без названия",message,audience,saved_sources,iso_now())); campaign_id=cur.lastrowid
+                cur=db.execute("INSERT INTO campaigns(title,body,entities,filenames,audience,sources,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                               (title or "Без названия",message,entities,json.dumps([name for name,_ in files]),audience,saved_sources,
+                                "sending" if BOT_TOKEN else "preview",iso_now()))
+                campaign_id=cur.lastrowid
+                db.executemany("INSERT INTO mailing_files(campaign_id,pos,name,content) VALUES(?,?,?,?)",
+                               ((campaign_id,i,name,content) for i,(name,content) in enumerate(files)))
+                if not BOT_TOKEN: return self.json({"ok":True,"mode":"preview","message":"Рассылка сохранена как черновик"})
                 db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id) VALUES(?,?)",((campaign_id,chat) for chat in recipients))
                 if not recipients:
                     db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
