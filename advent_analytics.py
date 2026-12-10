@@ -67,6 +67,20 @@ def report(db, source, period, today):
         SELECT day,count(*) AS n FROM claims JOIN cohort c ON c.id=user_id GROUP BY day
     ) SELECT g.day,g.title,coalesce(o.n,0) AS opens,coalesce(e.n,0) AS claims FROM gifts g
       LEFT JOIN opened o ON o.day=g.day LEFT JOIN earned e ON e.day=g.day ORDER BY g.day""")
-    return dict(first_gift_funnel=funnel, users=sum(joined.values()), calendars=counts.get('calendar_view', 0),
+    campaigns=rows(""", delivery AS (
+        SELECT j.campaign_id,count(*) AS recipients,sum(j.status='sent') AS sent,sum(j.status='failed') AS failed,
+               count(j.clicked_at) AS clicks,sum(j.converted) AS gifts
+        FROM mailing_jobs j JOIN users u ON u.telegram_id=j.chat_id JOIN cohort c ON c.id=u.id GROUP BY j.campaign_id
+    ) SELECT k.id,k.title,k.status,k.link_key IS NOT NULL AS tracked,k.scheduled_at,
+        coalesce(d.recipients,0) AS recipients,coalesce(d.sent,0) AS sent,coalesce(d.failed,0) AS failed,
+        coalesce(d.clicks,0) AS clicks,coalesce(d.gifts,0) AS gifts
+        FROM campaigns k LEFT JOIN delivery d ON d.campaign_id=k.id ORDER BY k.id DESC""")
+    if source is None and period=='all':
+        historical={r["id"]:r for r in db.execute("SELECT id,sent,failed FROM campaigns WHERE link_key IS NULL")}
+        for item in campaigns:
+            if item["id"] in historical:
+                for key in ("sent","failed"):
+                    item[key]=max(item[key],historical[item["id"]][key])
+    return dict(campaigns=campaigns, first_gift_funnel=funnel, users=sum(joined.values()), calendars=counts.get('calendar_view', 0),
                 opens=counts.get('gift_open', 0), claimed=claimed, daily=daily, retention=retention,
                 sources=sources, gifts=gifts, options=[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source")])

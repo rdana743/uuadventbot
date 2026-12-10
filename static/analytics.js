@@ -64,6 +64,7 @@ function renderTrend(days) {
 }
 
 function renderAnalytics(data) {
+  $('#bi-campaigns').innerHTML=data.campaigns.map(c=>`<tr><td>${escape(c.title)}</td><td>${escape(statusLabel(c.status))}</td><td>${c.sent}</td><td>${c.failed}</td><td>${c.tracked?c.clicks:'—'}</td><td>${c.tracked?percent(c.clicks,c.sent):'—'}</td><td>${c.tracked?c.gifts:'—'}</td></tr>`).join('')||'<tr><td colspan="7">Кампаний пока нет</td></tr>';
   const d1 = data.retention[0];
   const value = percent(data.claimed,data.users);
   $('#bi-conversion').innerHTML = `<div><span>Конверсия в подарок</span><strong>${value}</strong><small>${data.claimed} из ${data.users} участников забрали подарок</small></div><i class="bi-ring" aria-hidden="true" style="--segment:${data.users ? 360*data.claimed/data.users : 0}deg"></i>`;

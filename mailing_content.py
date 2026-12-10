@@ -90,8 +90,23 @@ def personalize(message, entities, person, limit):
     return body,json.dumps(formatted)
 
 
-def send(chat,text,entities,files,relay,secret,token):
+CTA = "Открыть адвент"
+
+def body_limit(file_count):
+    if file_count>1: return 1024-len(CTA)-2
+    return 1024 if file_count else 4096
+
+
+def send(chat,text,entities,files,relay,secret,token,campaign_link=None):
     fields={"chat_id":str(chat)}
+    if campaign_link:
+        if len(files)<=1:
+            fields["reply_markup"]=json.dumps({"inline_keyboard":[[{"text":CTA,"url":campaign_link}]]})
+        else:
+            prefix=text+"\n\n" if text else ""
+            link=dict(type="text_link",offset=len(prefix.encode("utf-16-le"))//2,length=len(CTA),url=campaign_link)
+            entities=json.dumps(json.loads(entities)+[link])
+            text=prefix+CTA
     blobs={}
     if not files:
         method="sendMessage"

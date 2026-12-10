@@ -126,6 +126,13 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS mailing_jobs(
             campaign_id INTEGER REFERENCES campaigns(id), chat_id TEXT, status TEXT DEFAULT 'queued',
             PRIMARY KEY(campaign_id,chat_id))""")
+        if "scheduled_at" not in {r["name"] for r in db.execute("PRAGMA table_info(campaigns)")}:
+            db.execute("ALTER TABLE campaigns ADD COLUMN scheduled_at INTEGER")
+            db.execute("ALTER TABLE campaigns ADD COLUMN link_key TEXT")
+            db.execute("CREATE UNIQUE INDEX campaign_link ON campaigns(link_key)")
+            db.execute("ALTER TABLE mailing_jobs ADD COLUMN clicked_at REAL")
+            db.execute("ALTER TABLE mailing_jobs ADD COLUMN converted INTEGER NOT NULL DEFAULT 0")
+            db.execute("CREATE INDEX mailing_clicks ON mailing_jobs(chat_id,clicked_at)")
         if "personal_body" not in {r["name"] for r in db.execute("PRAGMA table_info(mailing_jobs)")}:
             db.execute("ALTER TABLE mailing_jobs ADD COLUMN personal_body TEXT")
             db.execute("ALTER TABLE mailing_jobs ADD COLUMN personal_entities TEXT")
@@ -261,9 +268,44 @@ def grant_reward(db, uid, day, completed_task=True):
     if db.execute("INSERT OR IGNORE INTO claims VALUES(?,?,?)",(uid,day,iso_now())).rowcount:
         if completed_task: track(db,uid,"task_complete",day)
         track(db,uid,"gift_claim",day)
+        db.execute("""UPDATE mailing_jobs SET converted=1 WHERE rowid=(
+            SELECT j.rowid FROM mailing_jobs j JOIN users u ON u.telegram_id=j.chat_id
+            WHERE u.id=? AND j.clicked_at>=? ORDER BY j.clicked_at DESC LIMIT 1)""",(uid,time.time()-72*3600))
         onboarding.reward(db,uid,day)
 
 def rowdict(row): return dict(row) if row else None
+
+def schedule_time(value):
+    try:
+        stamp=int(datetime.strptime(value,"%Y-%m-%dT%H:%M").replace(tzinfo=MOSCOW).timestamp())
+    except (ValueError,TypeError):
+        raise ValueError("Укажите дату и время по Москве")
+    if stamp<=time.time():raise ValueError("Выберите время в будущем")
+    return stamp
+
+
+def campaign_people(selection):
+    return "SELECT u.telegram_id,u.first_name,p.direction,(SELECT count(*) FROM claims c WHERE c.user_id=u.id) AS gift_count"+selection+" ORDER BY u.id"
+
+
+def launch_due_campaign(db):
+    campaign=db.execute("SELECT * FROM campaigns WHERE status='scheduled' AND scheduled_at<=? ORDER BY scheduled_at LIMIT 1",(time.time(),)).fetchone()
+    if not campaign:return
+    selection,params=mailing_selection(campaign["audience"],json.loads(campaign["sources"] or "null"),**json.loads(campaign["filters"]))
+    limit=mailing_content.body_limit(len(json.loads(campaign["filenames"])))
+    styles=json.loads(campaign["entities"])
+    count=0
+    for person in db.execute(campaign_people(selection),params):
+        try:
+            body,entities=mailing_content.personalize(campaign["body"],styles,person,limit)
+            status="queued"
+        except ValueError:
+            body,entities,status=None,None,"failed"
+        db.execute("INSERT INTO mailing_jobs(campaign_id,chat_id,personal_body,personal_entities,status) VALUES(?,?,?,?,?)",
+                   (campaign["id"],person["telegram_id"],body,entities,status))
+        count+=1
+    db.execute("UPDATE campaigns SET status=? WHERE id=?",("sending" if count else "sent",campaign["id"]))
+
 
 def process_mailings():
     # A connection lost after sendMessage may already have delivered. Never replay it blindly.
@@ -271,6 +313,8 @@ def process_mailings():
         db.execute("UPDATE mailing_jobs SET status='failed' WHERE status='inflight'")
     while True:
         with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            launch_due_campaign(db)
             db.execute("""UPDATE mailing_jobs SET status='skipped' WHERE status='queued' AND chat_id IN
                        (SELECT u.telegram_id FROM users u JOIN funnel_people p ON p.uid=u.id WHERE p.paused=1)""")
             db.execute("""UPDATE campaigns SET
@@ -279,10 +323,10 @@ def process_mailings():
                 status=CASE WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='queued') THEN 'sending'
                     WHEN EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id AND status='failed') THEN 'partial' ELSE 'sent' END
                 WHERE status='sending' AND EXISTS(SELECT 1 FROM mailing_jobs WHERE campaign_id=campaigns.id)""")
-            job=db.execute("""SELECT campaign_id,chat_id,coalesce(personal_body,body),coalesce(personal_entities,entities) FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
+            job=db.execute("""SELECT campaign_id,chat_id,coalesce(personal_body,body),coalesce(personal_entities,entities),link_key FROM mailing_jobs JOIN campaigns ON campaigns.id=campaign_id
                               WHERE mailing_jobs.status='queued' ORDER BY campaign_id LIMIT 1""").fetchone()
             if job:
-                cid,chat,message,entities=job
+                cid,chat,message,entities,key=job
                 files=db.execute("SELECT name,telegram_file,CASE WHEN telegram_file IS NULL THEN content END AS content FROM mailing_files WHERE campaign_id=? ORDER BY pos",(cid,)).fetchall()
                 db.execute("UPDATE mailing_jobs SET status='inflight' WHERE campaign_id=? AND chat_id=?",(cid,chat))
         if not job:
@@ -293,7 +337,8 @@ def process_mailings():
         file_ids=[]
         try:
             file_ids=mailing_content.send(chat,message,entities,files,os.environ.get("TELEGRAM_SEND_RELAY"),
-                                          os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN)
+                                          os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN,
+                                          "https://t.me/uuadvent_bot?start=mail_"+key if key else None)
             outcome="sent"
         except urllib.error.HTTPError as error:
             if error.code==429:
@@ -481,14 +526,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"tracks":onboarding.config(db)["tracks"],"directions":[r[0] for r in db.execute("SELECT DISTINCT direction FROM funnel_people WHERE direction IS NOT NULL ORDER BY direction")],"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
             if path=="/api/admin/summary":
                 if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("view")==["dashboard"]:
-                    return self.json({"overview":overview(db),"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
+                    return self.json({"overview":overview(db),"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns WHERE status='scheduled' OR id IN (SELECT id FROM campaigns ORDER BY id DESC LIMIT 8) ORDER BY id DESC")]})
                 user_count=db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
                 events={r[0]:r[1] for r in db.execute("SELECT event,COUNT(*) FROM events GROUP BY event")}
                 funnel=[{"step":"Запустили бота","value":user_count},{"step":"Открыли календарь","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='calendar_view'").fetchone()[0]},{"step":"Открыли подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM events WHERE event='gift_open'").fetchone()[0]},{"step":"Забрали подарок","value":db.execute("SELECT COUNT(DISTINCT user_id) FROM claims").fetchone()[0]}]
                 utms=[dict(r) for r in db.execute("SELECT COALESCE(NULLIF(source,''),'без метки') AS source,medium,campaign,content,term,COUNT(*) AS users FROM users GROUP BY source,medium,campaign,content,term ORDER BY users DESC LIMIT 30")]
                 daily=[dict(r) for r in db.execute("SELECT substr(first_seen,1,10) AS day,COUNT(*) AS users FROM users GROUP BY day ORDER BY day DESC LIMIT 14")]
                 giftstats=[dict(r) for r in db.execute("SELECT g.day,g.title,COUNT(DISTINCT CASE WHEN e.event='gift_open' THEN e.user_id END) AS opens,COUNT(DISTINCT c.user_id) AS claims FROM gifts g LEFT JOIN events e ON e.day=g.day LEFT JOIN claims c ON c.day=g.day GROUP BY g.day ORDER BY g.day")]
-                return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns ORDER BY id DESC LIMIT 8")]})
+                return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns WHERE status='scheduled' OR id IN (SELECT id FROM campaigns ORDER BY id DESC LIMIT 8) ORDER BY id DESC")]})
             if path=="/api/admin/users":
                 rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
                 return self.json({"users":rows})
@@ -512,6 +557,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok":True})
                 start=bool(words and words[0].split("@")[0]=="/start")
                 if start:
+                    if len(words)>1 and words[1].startswith("mail_"):
+                        db.execute("""UPDATE mailing_jobs SET clicked_at=? WHERE chat_id=? AND status IN ('sent','inflight')
+                                   AND campaign_id=(SELECT id FROM campaigns WHERE link_key=?)""",(time.time(),str(chat["id"]),words[1][5:]))
                     style=words[1].removeprefix("wishinvite-") if len(words)>1 and words[1].startswith("wishinvite-") else None
                     if style in WISH_INVITES:
                         content=wish_message(style)
@@ -684,31 +732,51 @@ class Handler(BaseHTTPRequestHandler):
                         if k=="campaign_days" and not (1<=int(v)<=31):return self.json({"error":"Длительность должна быть от 1 до 31 дня"},400)
                         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
                 return self.json({"ok":True})
+            if path in ("/api/admin/schedule-edit","/api/admin/schedule-cancel"):
+                db.execute("BEGIN IMMEDIATE")
+                row=db.execute("SELECT * FROM campaigns WHERE id=? AND status='scheduled'",(data.get("id"),)).fetchone()
+                if not row:return self.json({"error":"Рассылка уже запущена или отменена"},409)
+                if path.endswith("cancel"):
+                    db.execute("UPDATE campaigns SET status='cancelled' WHERE id=?",(row["id"],))
+                else:
+                    try:
+                        due=schedule_time(data.get("schedule"))
+                        body=data.get("message","")
+                        names=json.loads(row["filenames"])
+                        if not isinstance(body,str) or len(body)>mailing_content.body_limit(len(names)):raise ValueError("Сократите текст")
+                        if body.strip() or not names: styles,_=mailing_content.validate(body,data.get("entities",[]),[])
+                        else:styles="[]"
+                    except ValueError as exc:return self.json({"error":str(exc)},400)
+                    db.execute("UPDATE campaigns SET body=?,entities=?,scheduled_at=? WHERE id=?",(body,styles,due,row["id"]))
+                self.audit_detail=f"Кампания №{row['id']}"
+                return self.json({"ok":True})
             if path in ("/api/admin/broadcast","/api/admin/broadcast-preview"):
                 title=str(data.get("title", "")).strip(); message=data.get("message", ""); audience=data.get("audience","all")
                 sources=data.get("sources")
                 filters={key:data.get(key,"") for key in ("track","direction")}
                 try: selection,params=mailing_selection(audience,sources,**filters)
                 except ValueError as error: return self.json({"error":str(error)},400)
-                people_sql="SELECT u.telegram_id,u.first_name,p.direction,(SELECT count(*) FROM claims c WHERE c.user_id=u.id) AS gift_count"+selection+" ORDER BY u.id"
+                people_sql=campaign_people(selection)
                 if path.endswith("-preview"):
                     count=db.execute("SELECT count(*)"+selection,params).fetchone()[0]
                     samples=[]
+                    if type(data.get("file_count",0))!=int or not 0<=data.get("file_count",0)<=10:return self.json({"error":"Некорректное число файлов"},400)
                     if message and count:
                         try:
                             clean,_=mailing_content.validate(message,data.get("entities",[]),[])
                             for person in db.execute(people_sql+" LIMIT 3",params):
-                                body,styles=mailing_content.personalize(message,json.loads(clean),person,1024 if data.get("has_files") else 4096)
+                                body,styles=mailing_content.personalize(message,json.loads(clean),person,mailing_content.body_limit(data.get("file_count",int(bool(data.get("has_files"))))))
                                 samples.append(dict(body=body,entities=styles))
                         except ValueError as exc:return self.json({"error":str(exc)},400)
                     return self.json({"recipients":count,"samples":samples})
                 try:
                     entities,files=mailing_content.validate(message,data.get("entities",[]),data.get("files",[]))
+                    due=schedule_time(data["schedule"]) if data.get("schedule") else None
                     styles=json.loads(entities)
-                    recipients=[(p["telegram_id"],*mailing_content.personalize(message,styles,p,1024 if files else 4096))
+                    recipients=[(p["telegram_id"],*mailing_content.personalize(message,styles,p,mailing_content.body_limit(len(files))))
                                 for p in db.execute(people_sql,params)]
                 except ValueError as exc: return self.json({"error":str(exc)},400)
-                if not recipients:return self.json({"error":"В выбранной аудитории нет получателей"},400)
+                if not recipients and not due:return self.json({"error":"В выбранной аудитории нет получателей"},400)
                 saved_sources=json.dumps(sources,ensure_ascii=False) if sources is not None else None
                 if BOT_TOKEN and APP_ENV=="production" and not (os.environ.get("TELEGRAM_SEND_RELAY") and os.environ.get("TELEGRAM_RELAY_SECRET")):
                     return self.json({"error":"Канал отправки ещё не подключён"},503)
@@ -716,10 +784,13 @@ class Handler(BaseHTTPRequestHandler):
                                (title or "Без названия",message,entities,json.dumps([name for name,_ in files]),audience,saved_sources,
                                 "sending" if BOT_TOKEN else "preview",iso_now()))
                 campaign_id=cur.lastrowid
-                db.execute("UPDATE campaigns SET filters=? WHERE id=?",(json.dumps(filters,ensure_ascii=False),campaign_id))
+                db.execute("UPDATE campaigns SET filters=?,scheduled_at=?,link_key=? WHERE id=?",(json.dumps(filters,ensure_ascii=False),due,secrets.token_urlsafe(12),campaign_id))
                 db.executemany("INSERT INTO mailing_files(campaign_id,pos,name,content) VALUES(?,?,?,?)",
                                ((campaign_id,i,name,content) for i,(name,content) in enumerate(files)))
                 if not BOT_TOKEN: return self.json({"ok":True,"mode":"preview","message":"Рассылка сохранена как черновик"})
+                if due:
+                    db.execute("UPDATE campaigns SET status='scheduled' WHERE id=?",(campaign_id,))
+                    return self.json({"ok":True,"mode":"scheduled","campaign_id":campaign_id})
                 db.executemany("INSERT INTO mailing_jobs(campaign_id,chat_id,personal_body,personal_entities) VALUES(?,?,?,?)",((campaign_id,*recipient) for recipient in recipients))
                 if not recipients:
                     db.execute("UPDATE campaigns SET status='sent' WHERE id=?",(campaign_id,))
