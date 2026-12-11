@@ -23,7 +23,7 @@ $('#logout').onclick=async()=>{
   try{await api('/api/admin/logout','POST',{});sessionStorage.removeItem('panel-session');location.reload()}
   catch(err){toast(err.message)}
 };
-function setTab(tab, giftDay){api('/api/admin/navigation','POST',{section:tab}).catch(e=>toast(e.message));$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+tab).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='access')loadAccess();if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings'){loadSources();loadAll()}if(tab==='audience')loadUsers();if(tab==='gifts')loadGifts(giftDay)}
+function setTab(tab, giftDay){api('/api/admin/navigation','POST',{section:tab}).catch(e=>toast(e.message));$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+(tab==='teens'?'gifts':tab)).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='access')loadAccess();if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings'){loadSources();loadAll()}if(tab==='audience')loadUsers();if(tab==='gifts'||tab==='teens'){giftScope=tab==='teens'?'?branch=uteens':'';coverRevision++;$('#add-teen-day').hidden=!giftScope;$('#tab-gifts h2').textContent=giftScope?'Окошки Uteens':'Окошки и подарки';loadGifts(giftDay||1)}}
 $$('.admin-nav button,.crm-sidebar button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('#new-mailing').onclick=()=>setTab('mailings');
 async function loadAll(){try{summary=await api('/api/admin/summary?view=dashboard');renderSummary();cfg=(await api('/api/admin/gifts')).settings;fillSettings();renderHistory();}catch(e){toast(e.message)}}
 function renderSummary(){
@@ -78,8 +78,12 @@ function campaignSegment(c){
 }
 function renderHistory(){if(!summary)return;$('#campaign-history').innerHTML=summary.campaigns.length?summary.campaigns.map(c=>`<article><b>${escape(c.title)}</b><p>${campaignText(c)}</p><small>${(JSON.parse(c.filenames||'[]')).map(escape).join(' · ')}</small><small>${new Date(c.created_at).toLocaleString('ru-RU')} · ${c.sources?JSON.parse(c.sources).map(v=>escape(v||'Без метки')).join(', '):'Все источники'} · ${campaignSegment(c)} · ${statusLabel(c.status)} · ${c.sent} отправлено${c.failed?` · ${c.failed} ошибок`:''}</small>${c.status==='scheduled'?`<p>${new Date(c.scheduled_at*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</p><button type="button" data-edit="${c.id}">Изменить</button> <button type="button" data-cancel="${c.id}">Отменить</button>`:''}</article>`).join(''):'<p class="empty">Рассылок пока не было</p>'}
 const statusLabel=s=>({scheduled:'запланирована',cancelled:'отменена',preview:'черновик · токен не задан',sent:'завершена',partial:'частично отправлена',sending:'отправляется'}[s]||s);
-async function loadGifts(giftDay){try{let d=await api('/api/admin/gifts');gifts=d.gifts;cfg=d.settings;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title)}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+let giftScope='',giftLoad=0;
+$('#add-teen-day').onclick=async()=>{try{const {day}=await api('/api/admin/teen-day','POST',{});if(giftScope)await loadGifts(day)}catch(error){toast(error.message)}};
+async function loadGifts(giftDay){const version=++giftLoad;
+  giftForm.hidden=true;$('#gift-list').replaceChildren();
+  try{let d=await api('/api/admin/gifts'+giftScope);if(version!==giftLoad)return;gifts=d.gifts;giftForm.hidden=false;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title||'Черновик')}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 const giftForm=$('#gift-form');
 const fileInput=$('#gift-file');
 let imageChange, coverRevision=0;
@@ -97,10 +101,10 @@ function resetGiftCover(g){
 }
 function syncGiftMode(){
   const required=giftForm.elements.task_mode.value!=='direct';
-  giftForm.elements.body.required=required;
+  const publish=!giftScope||giftForm.elements.active.checked;giftForm.elements.title.required=publish;giftForm.elements.reward.required=publish;giftForm.elements.body.required=required&&publish;
   giftForm.elements.body.closest('label').hidden=!required;
 }
-giftForm.elements.task_mode.onchange=syncGiftMode;
+giftForm.elements.active.onchange=giftForm.elements.task_mode.onchange=syncGiftMode;
 $('#gift-remove').onclick=()=>{coverRevision++;imageChange='';fileInput.value='';showCover('');giftForm.querySelector('.primary-button').disabled=false};
 fileInput.onchange=async()=>{
   const file=fileInput.files[0];if(!file)return;
@@ -131,7 +135,7 @@ giftForm.onsubmit=async event=>{
   const save=giftForm.querySelector('.primary-button');
   save.disabled=true;
   try{
-    await api('/api/admin/gifts','POST',{gift:g});
+    const scope=giftForm.dataset.scope;if(scope!==giftScope||giftForm.hidden)return;await api('/api/admin/gifts'+scope,'POST',{gift:g});if(scope!==giftScope)return;
     await loadGifts(Number(giftForm.elements.day.value));
     $('#gift-feedback').textContent='Изменения сохранены';
     toast('Окошко сохранено');
@@ -352,7 +356,7 @@ flowForm.onsubmit = async event => {
 async function loadReviews(){
   const list=$('#reviews');
   try {
-    const {items}=await api('/api/admin/submissions');
+    const scope=$('#review-branch').value;const {items}=await api('/api/admin/submissions'+scope);if(scope!==$('#review-branch').value)return;
     list.replaceChildren();
     if(!items.length) list.textContent='Работ на проверку пока нет.';
     for(const item of items){
@@ -369,7 +373,7 @@ async function loadReviews(){
         const button=document.createElement('button');
         button.textContent=label;
         button.onclick=async()=>{
-          try{await api('/api/admin/review','POST',{...item,status});await loadReviews()}
+          try{await api('/api/admin/review'+scope,'POST',{...item,status});await loadReviews()}
           catch(error){toast(error.message)}
         };
         row.append(button);
@@ -378,7 +382,7 @@ async function loadReviews(){
     }
   } catch(error){toast(error.message)}
 }
-$('#reload-reviews').onclick=loadReviews;
+$('#review-branch').onchange=$('#reload-reviews').onclick=loadReviews;
 
 setInterval(async()=>{
   if (!key || document.hidden || !summary?.campaigns?.some(c=>c.status==='sending')) return;
@@ -409,7 +413,7 @@ $('#copy-school-link').addEventListener('click', async () => {
 const auditNames={
   login:'Вход',logout:'Выход',session:'Открытие панели',summary:'Обзор',analytics:'Аналитика',
   submissions:'Очередь работ','mailing-sources':'Источники рассылок',users:'Аудитория',
-  funnel:'Воронка участника',gifts:'Окошки',flow:'Сценарий бота',settings:'Настройки',review:'Проверка работы',
+  funnel:'Воронка участника',gifts:'Окошки','teen-day':'Новое окошко Uteens',flow:'Сценарий бота',settings:'Настройки',review:'Проверка работы',
   broadcast:'Рассылка','broadcast-preview':'Расчёт аудитории',accounts:'Аккаунты',audit:'Журнал',
   navigation:'Переход в раздел',copy:'Копирование школьной ссылки'
 };

@@ -136,7 +136,7 @@ def reply(db,user,msg,start,app_url):
         t=next(t for t in c["tracks"] if t["key"]==row["track"])
         body=f"Выбор сохранён: {row['direction']} · {t['name']}.\n\nТеперь ход за тобой. Открывай окошко и смотри, что приготовила школа."
         if text in (OPEN,"Открыть мини-приложение"):
-            return {"text":"Открывай календарь. Внутри найдёшь задания школ и свою коллекцию подарков.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мой адвент","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]}}]]}}
+            return {"text":"Открывай календарь. Внутри найдёшь задания школ и свою коллекцию подарков.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мой адвент","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]+("&branch=uteens" if t["key"]=="teen" else "")}}]]}}
         buttons=[OPEN,SWITCH]
     markup={"keyboard":[[b if isinstance(b,dict) else {"text":b}] for b in buttons],"resize_keyboard":True,"is_persistent":True} if buttons else {"remove_keyboard":True}
     return {"text":prefix+body,"reply_markup":markup}
@@ -147,13 +147,13 @@ def profile(db,uid):
     return dict(r) if r else None
 
 
-def reward(db,uid,day):
+def reward(db,uid,day,prefix=""):
     c=config(db)
     person=db.execute("SELECT stage,paused FROM funnel_people WHERE uid=?",(uid,)).fetchone()
     if person and person["paused"]: return
     qualified=c["enabled"] and person and person["stage"]=="ready"
     now=int(time.time())
-    gift=db.execute("SELECT gift_dm,reward,action_url FROM gifts WHERE day=?",(day,)).fetchone()
+    gift=db.execute(f"SELECT gift_dm,reward,action_url FROM {prefix}gifts WHERE day=?",(day,)).fetchone()
     if gift["gift_dm"]=="on" or (gift["gift_dm"]=="scenario" and qualified):
         template=c["bonus"]
         if "{подарок}" not in template: template+="\n{подарок}"
@@ -161,8 +161,8 @@ def reward(db,uid,day):
         if gift["action_url"]: body+="\n\n"+gift["action_url"]
         if len(body)>4096:
             body=f"Твой подарок за окошко №{day} уже в разделе «Мои подарки» мини-приложения."
-        notice(db,uid,f"gift:{day}",now,body,now+86400)
-    if not qualified:return
+        notice(db,uid,f"gift:{prefix}{day}",now,body,now+86400)
+    if prefix or not qualified:return
     settings=dict(db.execute("SELECT key,value FROM settings"))
     start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))
     tz=ZoneInfo("Europe/Moscow")

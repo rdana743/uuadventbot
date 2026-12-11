@@ -1,0 +1,32 @@
+.calendar-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 22px 24px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;color:inherit;text-decoration:none;font-size:14px}
+.calendar-switch span{white-space:nowrap;font-weight:650}
+.uteens{color-scheme:light;--night:#f4f4f4;--panel:#fff;--line:#c9c8c3;--muted:#58565f;color:#1e1e1e;background:#e6e5e2}
+.uteens main,.uteens nav,.uteens #sheet article{background:#f4f4f4;color:#1e1e1e}
+.uteens header{background:#1e1e1e}
+.uteens header span{font-size:26px;font-weight:900;letter-spacing:-.08em;color:#adff00}
+.uteens .hero,.uteens .cover{background:#adff00;color:#1e1e1e;border-radius:0}
+.uteens .hero-copy{width:72%}
+.uteens .hero-copy p{color:#282527;text-shadow:none}
+.uteens .orbit{right:-19%;top:8%;width:48%;height:64%;border:18px solid #8455ff;border-radius:45% 12% 45% 12%;transform:rotate(22deg)}
+.uteens .orbit::after{content:"";position:absolute;inset:14% -4% -22% 12%;border:5px solid #1e1e1e;border-radius:inherit}
+.uteens .hero:has(img:not([hidden])) .orbit{opacity:.3}
+.uteens .hero button,.uteens .primary,.uteens .secondary,.uteens .calendar-switch{background:#1e1e1e;color:white}
+.uteens .calendar-switch span{color:#adff00}
+.uteens .door,.uteens .row,.uteens .empty{color:#1e1e1e;background:#e4daff;border-color:#1e1e1e}
+.uteens .door:nth-child(3n+2){background:#dfff9c}
+.uteens .door:nth-child(3n){background:#ffdfef}
+.uteens .door::after{background:linear-gradient(0deg,#fff9,transparent 65%)}
+.uteens .door em,.uteens .progress span,.uteens #calendar-info{color:#45404b}
+.uteens .door:disabled{opacity:.72}
+.uteens nav button{color:#45404b}
+.uteens nav button[aria-current=page]{background:#adff00;color:#1e1e1e}
+.uteens #segments .done{background:#8455ff}
+.uteens #reward-wrap{background:#e5d9ff;color:#1e1e1e}
+.uteens #claim-note,.uteens #modal-teaser{color:#504a55}
+.uteens .upcoming small,.uteens #calendar>small,.uteens #collection>small,.uteens .peek-head button{color:#51309d}
+.uteens #segments i:not(.done){background:#dad6e2}
+.uteens .door:not(:has(img[src*="gift-media/"])) img,.uteens .cover:not(:has(img[src*="gift-media/"])) img{display:none}
+.uteens .door:not(:has(img[src*="gift-media/"]))::before,.uteens .cover:not(:has(img[src*="gift-media/"]))::before{content:"";position:absolute;right:-7%;top:-17%;width:48%;aspect-ratio:1;border:12px solid #8455ff;border-radius:20% 60%;transform:rotate(22deg);z-index:0;pointer-events:none}
+.uteens .door span,.uteens .door strong,.uteens .cover small,.uteens .cover b{position:relative}
+.uteens .door:nth-child(3n+2)::before{border-radius:50%;border-color:#1e1e1e}
+.uteens .door:nth-child(3n)::before{border-radius:0;border-color:#d33982}

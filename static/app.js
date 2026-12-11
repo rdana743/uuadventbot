@@ -3,6 +3,20 @@ const $ = selector => document.querySelector(selector);
 const pages = ['today','calendar','collection'];
 let state, page='today', selectedDay, featured, refreshId=0, submitting=false;
 const sheet=$('#sheet');
+const teenCalendar=new URLSearchParams(location.search).get('branch')==='uteens';
+const switchCalendar=$('#calendar-switch');
+if(teenCalendar){
+  document.documentElement.classList.add('uteens');
+  document.title='Адвент для школьников · Uteens';
+  document.querySelector('header span').textContent='uteens';
+  switchCalendar.href='?section=today';
+  switchCalendar.querySelector('b').textContent='Основной адвент';
+  switchCalendar.querySelector('span').textContent='UU ↗';
+  $('#hero-title').textContent='Творческий адвент';
+  $('#hero-info').textContent='Для школьников и подростков';
+  $('#calendar h1').textContent='Окошки Uteens';
+}
+if(location.hash.includes('tgWebAppData='))switchCalendar.hash=location.hash;
 const number=day=>String(day).padStart(2,'0');
 const winterArt = ['cinema','case','column','education','record','gamepad','sculpture','design','stars','fashion','bracelet','nib','music','chair','camera'];
 const art=day=>getGift(day)?.image_url||'art/winter/'+winterArt[(day-1)%winterArt.length]+'.webp';
@@ -11,9 +25,10 @@ const getGift=day=>state?.gifts.find(g=>g.day===day);
 const status=g=>g.claimed?'Получено':g.submission_status==='pending'?'На проверке':g.submission_status==='retry'?'На доработку':g.unlocked?'Доступно':'Закрыто';
 const actionable=g=>g.unlocked&&!g.claimed&&g.submission_status!=='pending';
 tg?.ready();tg?.expand();
-if(tg?.isVersionAtLeast?.('6.1')){tg.setHeaderColor('#090618');tg.setBackgroundColor('#080618')}
+if(tg?.isVersionAtLeast?.('6.1')){tg.setHeaderColor(teenCalendar?'#1e1e1e':'#090618');tg.setBackgroundColor(teenCalendar?'#f4f4f4':'#080618')}
 async function api(path,body){
-  const res=await fetch(new URL('api/'+path,document.baseURI),{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
+  const url=new URL('api/'+path,document.baseURI);if(teenCalendar)url.searchParams.set('branch','uteens');
+  const res=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json();
   if(!res.ok)throw Error(data.error||'Не удалось загрузить календарь');
   return data;
@@ -44,18 +59,20 @@ function sculpture(day){
 function render(){
   const gifts=state.gifts, earned=gifts.filter(g=>g.claimed), next=gifts.find(g=>!g.unlocked);
   featured=gifts.find(g=>g.day===state.available_days&&actionable(g))||gifts.find(actionable)||gifts.find(g=>g.unlocked&&!g.claimed);
+  $('#hero-art').hidden=teenCalendar&&!featured?.image_url;
   $('#hero-art').src=featured?.image_url||'art/winter/tree.webp';
   $('#hero-label').textContent=featured?'ОКОШКО '+number(featured.day)+' / '+number(state.settings.campaign_days):'ТВОЙ АДВЕНТ';
-  $('#hero-title').textContent=featured?.title||(next?'На сегодня всё':earned.length?'Твои открытия':'Адвент');
+  $('#hero-title').textContent=featured?.title||(next?'На сегодня всё':earned.length?'Твои открытия':teenCalendar?'Творческий адвент':'Адвент');
   $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||featured.category):next?'Следующее окошко откроется '+dateFor(next.day)+'.':state.settings.welcome_text;
   $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Получить подарок':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
   $('#hero-action').disabled=false;
   $('#hero-action').onclick=()=>featured?openGift(featured.day):navigate(earned.length?'collection':'calendar');
+  $('.progress').hidden=teenCalendar&&!gifts.length;
   $('#score').textContent=earned.length+' из '+gifts.length+' получено';
   $('#segments').replaceChildren(...gifts.map(g=>{const bar=element('i');if(g.claimed)bar.className='done';return bar}));
   $('#next-block').hidden=!next;
   if(next){$('#next-title').textContent=next.title;$('#next-date').textContent=dateFor(next.day)+' · 00:00 МСК'}
-  $('#calendar-info').textContent='Доступно окошек: '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length;
+  $('#calendar-info').textContent=teenCalendar&&!gifts.length?'Школы готовят задания. Первое опубликованное окошко появится здесь.':'Доступно окошек: '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length;
   $('#doors').replaceChildren(...gifts.map(g=>{
     const button=element('button'), label=element('span',g.title);
     button.className='door';button.disabled=!g.unlocked;
@@ -127,7 +144,7 @@ async function refresh(){
     $('#hero-action').onclick=inTelegram?refresh:()=>location.assign('https://t.me/uuadvent_bot');
     $('nav').hidden=true;$('.progress').hidden=true;
   }
-  if(state){$('nav').hidden=false;$('.progress').hidden=false}
+  if(state){$('nav').hidden=false;$('.progress').hidden=teenCalendar&&!state.gifts.length}
 }
 let entryDay=Number(new URLSearchParams(location.search).get('day')) || null;
 const entrySection=new URLSearchParams(location.search).get('section') || location.hash.slice(1);
