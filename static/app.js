@@ -85,9 +85,13 @@ const landingSchools=[
   ['MMS','mms','Московская школа музыки'],
   ['Moscow Film School','mfs','Московская школа кино']
 ];
+function schoolFor(g){
+  const host=g.school?.trim().toLowerCase();
+  return host?landingSchools.find(names=>names.some(n=>n.toLowerCase()===host)):landingSchools[g.day-1];
+}
 function schoolDoor(g){
   const host=g.school?.trim();
-  const school=host?landingSchools.find(names=>names.some(n=>n.toLowerCase()===host.toLowerCase())):landingSchools[g.day-1];
+  const school=schoolFor(g);
   const name=school?.[0]||host||'Universal University';
   const button=element('button');
   button.className='door school-door';button.disabled=!g.unlocked;
@@ -162,13 +166,41 @@ function render(){
     empty.append(element('strong','Здесь будут твои подарки'),element('p','Открой доступное окошко и забери подарок. Он останется здесь.'),link);rewards.append(empty);
   }
 }
+// Preserve editorial line breaks. Split long unformatted prose at sentence boundaries.
+function formatWindowText(value){
+  const text=(value||'').trim();
+  if(text.length<240||text.includes('\n')||!window.Intl?.Segmenter)return text;
+  const paragraphs=[];
+  let paragraph='';
+  for(const {segment} of new Intl.Segmenter('ru',{granularity:'sentence'}).segment(text)){
+    paragraph+=segment;
+    if(paragraph.length>=125){
+      paragraphs.push(paragraph.trim());
+      paragraph='';
+    }
+  }
+  if(paragraph.trim())paragraphs.push(paragraph.trim());
+  return paragraphs.join('\n\n');
+}
 function drawSheet(g){
   const direct=g.task_mode==='direct';
   const pending=!direct&&g.submission_status==='pending';
-  $('#modal-category').textContent=teenCalendar?(g.school||'Uteens'):(g.category||'Адвент');$('#modal-day').textContent=number(g.day);$('#sheet-art').src=art(g.day);
-  $('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#task').hidden=g.claimed||direct;
+  const school=teenCalendar?null:schoolFor(g);
+  const host=g.school?.trim()||school?.[0]||(teenCalendar?'Uteens':'Universal University');
+  const category=g.category?.trim();
+  const title=g.title.trim();
+  $('#modal-category').textContent=host;
+  $('#modal-day').textContent=number(g.day);
+  $('#sheet-art').src=g.image_url||(school?'art/schools/'+school[1]+'.webp':art(g.day));
+  $('#modal-topic').textContent=category&&category!==title&&category!==host?category:'';
+  $('#modal-title').textContent=title;
+  $('#modal-teaser').textContent=formatWindowText(g.teaser);
+  $('#modal-body').textContent=formatWindowText(g.body);
+  $('#task').hidden=g.claimed||direct;
   $('#response-wrap').hidden=g.claimed||pending||direct;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
-  $('#reward-wrap').hidden=!g.claimed;$('#modal-reward').textContent=g.reward||'';
+  const reward=g.reward?.trim();
+  $('#reward-wrap').hidden=!g.claimed||!reward||reward===title;
+  $('#modal-reward').textContent=reward||'';
   $('#claim-note').textContent=g.claimed?'Сохранено в разделе «Подарки».':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Пришли новую ссылку.':'';
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
