@@ -94,7 +94,7 @@ function schoolFor(g){
 function schoolDoor(g){
   const host=g.school?.trim();
   const school=schoolFor(g);
-  const name=school?.[0]||host||'Universal University';
+  const name=host||school?.[0]||'Universal University';
   const button=element('button');
   button.className='door school-door';button.disabled=!g.unlocked;
   const image=element('img');image.alt='';image.loading='lazy';
