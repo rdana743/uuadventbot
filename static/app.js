@@ -14,12 +14,26 @@ if(teenCalendar){
   switchCalendar.querySelector('span').textContent='UU ↗';
   $('#hero-title').textContent='Творческий адвент';
   $('#hero-info').textContent='Для школьников и подростков';
-  $('#calendar h1').textContent='Окошки Uteens';
+  $('#calendar h1').textContent='Календарь';
+  $('#calendar>small').hidden=true;
+  $('#collection>small').hidden=true;
+  $('#today').append(switchCalendar);
+  $('#task small').textContent='Задание';
+  $('#reward-wrap small').textContent='Твой подарок';
+  document.querySelectorAll('nav i').forEach(icon=>icon.hidden=true);
 }
 if(location.hash.includes('tgWebAppData='))switchCalendar.hash=location.hash;
 const number=day=>String(day).padStart(2,'0');
 const winterArt = ['cinema','case','column','education','record','gamepad','sculpture','design','stars','fashion','bracelet','nib','music','chair','camera'];
-const art=day=>getGift(day)?.image_url||'art/winter/'+winterArt[(day-1)%winterArt.length]+'.webp';
+function art(day){
+  const gift=getGift(day);
+  if(gift?.image_url)return gift.image_url;
+  if(teenCalendar){
+    const covers={'МКТ':'mkt','ВО':'uteens','Uteens':'uteens','Ютинс':'uteens'};
+    return 'art/schools/'+(Object.hasOwn(covers,gift?.school)?covers[gift.school]:'uteens')+'.webp';
+  }
+  return 'art/winter/'+winterArt[(day-1)%winterArt.length]+'.webp';
+}
 const drafts=new Map();
 const getGift=day=>state?.gifts.find(g=>g.day===day);
 const status=g=>g.claimed?'Получено':g.submission_status==='pending'?'На проверке':g.submission_status==='retry'?'На доработку':g.unlocked?'Доступно':'Закрыто';
@@ -82,6 +96,30 @@ function schoolDoor(g){
   button.onclick=()=>openGift(g.day);
   return button;
 }
+function teenDoor(g){
+  const button=element('button');
+  button.className='door teen-door';button.disabled=!g.unlocked;
+  const poster=element('div');poster.className='teen-poster';
+  poster.append(sculpture(g.day));
+  const copy=element('div');copy.className='teen-caption';
+  copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',g.title),
+    element('em',g.unlocked?status(g):dateFor(g.day)));
+  button.append(poster,copy);button.onclick=()=>openGift(g.day);
+  return button;
+}
+function renderTeenToday(gifts,earned,next){
+  const cover=featured||next||earned[earned.length-1];
+  $('#hero-art').hidden=false;
+  $('#hero-art').src=cover?art(cover.day):'art/schools/uteens.webp';
+  $('#hero-label').textContent=featured?'День '+number(featured.day)+(featured.school?' · '+featured.school:''):'Адвент Uteens';
+  $('#hero-title').textContent=featured?.title||(next?'До следующего окошка':earned.length?'Подарки собраны':'Скоро открытие');
+  $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||''):
+    next?'Следующее окошко откроется '+dateFor(next.day)+'.':earned.length?'Всё, что ты получил, хранится в коллекции.':'ВО, МКТ и Uteens готовят первые задания.';
+  $('#hero-action').hidden=!gifts.length;
+  $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Открыть подарок':'Посмотреть задание'):earned.length?'Мои подарки':'Календарь';
+  $('#calendar').classList.toggle('awaiting-windows',!gifts.length);
+  $('#calendar-info').textContent=gifts.length?'Открыто '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length:'Здесь появятся задания ВО, МКТ и Uteens.';
+}
 function render(){
   const gifts=state.gifts, earned=gifts.filter(g=>g.claimed), next=gifts.find(g=>!g.unlocked);
   featured=gifts.find(g=>g.day===state.available_days&&actionable(g))||gifts.find(actionable)||gifts.find(g=>g.unlocked&&!g.claimed);
@@ -100,17 +138,17 @@ function render(){
   if(next){$('#next-title').textContent=next.title;$('#next-date').textContent=dateFor(next.day)+' · 00:00 МСК'}
   $('#calendar-info').textContent=teenCalendar&&!gifts.length?'Школы готовят задания. Первое опубликованное окошко появится здесь.':'Доступно окошек: '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length;
   $('#doors').replaceChildren(...gifts.map(g=>{
-    if(!teenCalendar)return schoolDoor(g);
-    const button=element('button'), label=element('span',g.title);
-    button.className='door';button.disabled=!g.unlocked;
-    label.append(element('em',g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));
-    button.append(sculpture(g.day),element('strong',number(g.day)),label);button.onclick=()=>openGift(g.day);return button;
+    return teenCalendar?teenDoor(g):schoolDoor(g);
   }));
   const first=Math.max(0,gifts.findIndex(g=>g.day===(featured?.day||next?.day))-1);
   $('#peek').hidden=!gifts.length;
   $('#peek-doors').replaceChildren(...Array.from($('#doors').children).slice(first,first+3).map((button,i)=>{
     const copy=button.cloneNode(true);copy.onclick=()=>openGift(gifts[first+i].day);return copy;
   }));
+  if(teenCalendar){
+    renderTeenToday(gifts,earned,next);
+    $('#peek').hidden=gifts.length<2;
+  }
   $('#all-days').onclick=()=>navigate('calendar');
   const rewards=$('#rewards');rewards.replaceChildren();
   for(const g of earned){
@@ -124,7 +162,7 @@ function render(){
 function drawSheet(g){
   const direct=g.task_mode==='direct';
   const pending=!direct&&g.submission_status==='pending';
-  $('#modal-category').textContent=g.category||'Адвент';$('#modal-day').textContent=number(g.day);$('#sheet-art').src=art(g.day);
+  $('#modal-category').textContent=teenCalendar?(g.school||'Uteens'):(g.category||'Адвент');$('#modal-day').textContent=number(g.day);$('#sheet-art').src=art(g.day);
   $('#modal-title').textContent=g.title;$('#modal-teaser').textContent=g.teaser;$('#modal-body').textContent=g.body;$('#task').hidden=g.claimed||direct;
   $('#response-wrap').hidden=g.claimed||pending||direct;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
   $('#reward-wrap').hidden=!g.claimed;$('#modal-reward').textContent=g.reward||'';
