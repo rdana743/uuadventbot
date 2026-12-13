@@ -1,38 +1,39 @@
 .calendar-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 22px 24px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;color:inherit;text-decoration:none;font-size:14px}
 .calendar-switch span{white-space:nowrap;font-weight:650}
 .uteens{
-  color-scheme:light;--paper:#f7f6f2;--ink:#252422;--muted:#615e62;--line:#d9d6d1;
-  background:#e9e7e2;color:var(--ink)
+  color-scheme:light;--paper:#f4f4f4;--ink:#1e1e1e;--muted:#59585d;--line:#d6d6d6;
+  --lime:#adff00;--violet:#8455ff;--lilac:#ede6ff;
+  background:#e7e7e7;color:var(--ink)
 }
 .uteens main,.uteens dialog,.uteens #sheet article{background:var(--paper);color:var(--ink)}
-.uteens header{background:#242423;padding-block:14px;border:0}
+.uteens header{background:var(--ink);padding-block:12px;border:0}
 .uteens header .uu-wordmark{width:82px}
-.uteens header span{font-size:23px;letter-spacing:-.06em;font-weight:650;color:#fff}
+.uteens header .uteens-logo{width:102px;height:auto;filter:invert(1)}
 .uteens h1,.uteens h2,.uteens .hero h1,.uteens #calendar h1,.uteens #collection h1{font-weight:620;letter-spacing:-.045em;line-height:1.04}
 .uteens small{font-size:13px;font-weight:500;letter-spacing:0}
 .uteens .hero{margin:18px 18px 0;padding:0 0 20px;gap:14px;min-height:0;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink)}
 .uteens .orbit,.uteens .door::after{display:none}
-.uteens .hero #hero-art{position:static;z-index:auto;width:100%;height:clamp(150px,40vw,215px);object-fit:contain;padding:12px;background:radial-gradient(ellipse at 68% 12%,#f0eafa,transparent 58%),linear-gradient(125deg,#d5c9e6,#9d97b0);filter:none}
+.uteens .hero #hero-art{position:static;z-index:auto;width:100%;height:clamp(150px,40vw,215px);object-fit:contain;padding:12px;background:linear-gradient(115deg,var(--lilac) 0 64%,#ae8eff 64% 85%,var(--violet) 85%);filter:none}
 .uteens .hero-copy{width:100%;padding:4px 20px 0}
 .uteens .hero-copy small,.uteens .teen-caption small,.uteens .teen-caption em{color:var(--muted)}
 .uteens .hero h1{font-size:clamp(30px,8vw,42px);margin:7px 0}
 .uteens .hero-copy p,.uteens .wish-card p{color:var(--muted);text-shadow:none}
 .uteens .hero button,.uteens .primary,.uteens .secondary,.uteens #wish-choose,.uteens .invite-cta{background:var(--ink);color:white;letter-spacing:0}
-.uteens .hero button{margin-inline:20px}
+.uteens .hero button{margin-inline:20px;background:var(--lime);color:var(--ink)}
 .uteens .progress{padding:18px 22px}
-.uteens #segments i{background:#dedbd6}
-.uteens #segments .done{background:#81768f}
+.uteens #segments i{background:#ddd}
+.uteens #segments .done{background:var(--violet)}
 .uteens #peek .peek-head button,.uteens .calendar-switch,.uteens #wish-share,.uteens #invite-fallback{color:var(--ink)}
 .uteens .calendar-switch{margin:16px 22px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:15px 0}
 .uteens #calendar,.uteens #collection{padding:26px 18px}
 .uteens #calendar h1,.uteens #collection h1{font-size:36px;margin:0 0 10px}
 .uteens #calendar-info{color:var(--muted)}
-.uteens .awaiting-windows #doors{display:block;min-height:180px;border-radius:14px;background:#e4deed url('art/schools/uteens.webp') center/auto 84% no-repeat}
+.uteens .awaiting-windows #doors{display:block;min-height:180px;border-radius:14px;background:var(--lilac) url('art/schools/uteens.webp') center/auto 84% no-repeat}
 .uteens #doors,.uteens #peek-doors{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .uteens .teen-door,.uteens #peek-doors .teen-door{display:flex;flex-direction:column;justify-content:flex-start;padding:0;gap:0;min-height:0;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink)}
-.uteens .teen-poster{width:100%;background:#dfd7e9;display:grid;place-items:center}
-.uteens .teen-door:nth-child(3n+2) .teen-poster{background:#d3dcd6}
-.uteens .teen-door:nth-child(3n) .teen-poster{background:#e8dbcd}
+.uteens .teen-poster{width:100%;background:var(--lilac);display:grid;place-items:center}
+.uteens .teen-door:nth-child(3n+2) .teen-poster{background:var(--lime)}
+.uteens .teen-door:nth-child(3n) .teen-poster{background:#ae8eff}
 .uteens .teen-door .teen-poster img{position:static;z-index:auto;opacity:1;width:100%;height:clamp(88px,25vw,136px);padding:8px;object-fit:contain}
 .uteens .teen-caption{padding:12px;display:grid;gap:6px;min-width:0}
 .uteens .teen-caption small,.uteens .teen-caption em{font-size:12px;line-height:1.3;font-style:normal;font-weight:450}
@@ -41,11 +42,11 @@
 .uteens .teen-door:only-child .teen-poster img{height:clamp(145px,44vw,225px)}
 .uteens nav{background:var(--paper);border-color:var(--line)}
 .uteens nav button{min-height:44px;background:transparent;color:var(--muted);border-radius:0}
-.uteens nav button[aria-current=page]{color:var(--ink);background:transparent;box-shadow:inset 0 2px var(--ink);font-weight:650}
-.uteens .cover{background:#ded6e8;color:var(--ink)}
+.uteens nav button[aria-current=page]{color:var(--ink);background:transparent;box-shadow:inset 0 3px var(--violet);font-weight:650}
+.uteens .cover{background:var(--lilac);color:var(--ink)}
 .uteens .cover img{right:12%;width:48%;object-fit:contain}
-.uteens .empty,.uteens .row,.uteens .wish-card,.uteens #reward-wrap,.uteens .invite-preview,.uteens #invite-styles{background:#eeece7;color:var(--ink);border-color:var(--line)}
-.uteens .row img{background:#dfd7e9}
+.uteens .empty,.uteens .row,.uteens .wish-card,.uteens #reward-wrap,.uteens .invite-preview,.uteens #invite-styles{background:#fff;color:var(--ink);border-color:var(--line)}
+.uteens .row img{background:var(--lilac)}
 .uteens .wish-card small,.uteens .upcoming small,.uteens .invite-preview strong,.uteens #invite-styles span{color:var(--muted)}
 .uteens .wish-card::before{display:none}
 .uteens textarea{background:#fff;border-color:var(--line);color:var(--ink)}

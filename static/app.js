@@ -8,7 +8,11 @@ const switchCalendar=$('#calendar-switch');
 if(teenCalendar){
   document.documentElement.classList.add('uteens');
   document.title='Адвент для школьников · Uteens';
-  document.querySelector('header span').textContent='uteens';
+  const teenLogo=new Image(139,54);
+  teenLogo.src='art/uteens-logo.png';
+  teenLogo.alt='Uteens · часть Universal University';
+  teenLogo.className='uteens-logo';
+  document.querySelector('header span').replaceWith(teenLogo);
   switchCalendar.href='?section=today';
   switchCalendar.querySelector('b').textContent='Основной адвент';
   switchCalendar.querySelector('span').textContent='UU ↗';
