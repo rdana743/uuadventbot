@@ -56,6 +56,32 @@ function element(tag,text){
 function sculpture(day){
   const image=element('img');image.src=art(day);image.alt='';return image;
 }
+const landingSchools=[
+  ['МАРШ','march','Архитектурная школа'],
+  ['School of Education','education'],
+  ['Scream School','scream','Школа компьютерной графики'],
+  ['MSCA','msca','Московская школа современного искусства'],
+  ['МКТ','mkt','Московский креативный техникум'],
+  ['Британская высшая школа дизайна','bhsad','Британка'],
+  ['Uteens','uteens','Ютинс'],
+  ['Unika','unika','Уника'],
+  ['MMS','mms','Московская школа музыки'],
+  ['Moscow Film School','mfs','Московская школа кино']
+];
+function schoolDoor(g){
+  const host=g.school?.trim();
+  const school=host?landingSchools.find(names=>names.some(n=>n.toLowerCase()===host.toLowerCase())):landingSchools[g.day-1];
+  const name=school?.[0]||host||'Universal University';
+  const button=element('button');
+  button.className='door school-door';button.disabled=!g.unlocked;
+  const image=element('img');image.alt='';image.loading='lazy';
+  image.src=school?'art/schools/'+school[1]+'.webp':g.image_url||'art/uu-header.png';
+  const label=element('span',name);
+  label.append(element('em',g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));
+  button.append(element('small',number(g.day)),image,label);
+  button.onclick=()=>openGift(g.day);
+  return button;
+}
 function render(){
   const gifts=state.gifts, earned=gifts.filter(g=>g.claimed), next=gifts.find(g=>!g.unlocked);
   featured=gifts.find(g=>g.day===state.available_days&&actionable(g))||gifts.find(actionable)||gifts.find(g=>g.unlocked&&!g.claimed);
@@ -74,6 +100,7 @@ function render(){
   if(next){$('#next-title').textContent=next.title;$('#next-date').textContent=dateFor(next.day)+' · 00:00 МСК'}
   $('#calendar-info').textContent=teenCalendar&&!gifts.length?'Школы готовят задания. Первое опубликованное окошко появится здесь.':'Доступно окошек: '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length;
   $('#doors').replaceChildren(...gifts.map(g=>{
+    if(!teenCalendar)return schoolDoor(g);
     const button=element('button'), label=element('span',g.title);
     button.className='door';button.disabled=!g.unlocked;
     label.append(element('em',g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));

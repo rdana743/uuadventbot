@@ -274,7 +274,7 @@ def valid_link(value):
         return False
 
 def public_gift(gift, available, claimed, status):
-    item = {key:gift[key] for key in ("day","title","icon","active","image_url")}
+    item = {key:gift[key] for key in ("day","title","icon","active","image_url","school")}
     item.update(unlocked=gift["day"]<=available, claimed=claimed)
     if item["unlocked"]:
         item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
@@ -535,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 track(db,user["id"],prefix+"calendar_view")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
-                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT * FROM {prefix}gifts WHERE active=1 AND day<=? ORDER BY day",(int(cfg["campaign_days"]),)).fetchall()
+                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT g.*, h.name AS school FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day WHERE g.active=1 AND g.day<=? ORDER BY g.day",(int(cfg["campaign_days"]),)).fetchall()
                 claims={x["day"] for x in db.execute(f"SELECT day FROM {prefix}claims WHERE user_id=?",(user["id"],))}
                 statuses=dict(db.execute(f"SELECT day,status FROM {prefix}submissions WHERE user_id=?",(user["id"],)))
                 return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})

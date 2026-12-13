@@ -48,3 +48,13 @@ textarea{background:#211b30;color:white;border-color:#554a67}
 #invite-styles{background:#221c31;border-color:#463951}#invite-styles span{color:#d6cce3}#invite-styles :checked+span{background:#e8d8ff;color:#26143c}
 .wish-card::before{background:url("art/winter/stars.webp") center/contain no-repeat;top:8px;right:4px;width:86px;height:80px;border:0;transform:rotate(8deg);opacity:.85}
 .cover:has(img[src*="gift-media/"]) img{width:55%;object-fit:contain}
+
+.door.school-door,#peek-doors .school-door{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;background:#191728;color:#fff;padding:12px;gap:4px;border:0;border-radius:11px;min-width:0}
+.school-door::after{display:none}
+.door.school-door img{position:static;z-index:auto;display:block;width:100%;height:clamp(84px,24vw,136px);object-fit:contain;opacity:1}
+.school-door small{color:#c6c2d0;font-variant-numeric:tabular-nums}
+.door.school-door span,#peek-doors .school-door span{margin-top:auto;padding:6px 0 0;font-size:clamp(15px,4.4vw,22px);font-weight:700;letter-spacing:-.04em;line-height:1.04;overflow-wrap:anywhere}
+.school-door em{display:block;font-weight:450;letter-spacing:0;line-height:1.25}
+#peek-doors .school-door{padding:9px}
+#peek-doors .school-door img{height:clamp(54px,16vw,86px)}
+#peek-doors .school-door span{font-size:clamp(12px,3.3vw,16px)}
