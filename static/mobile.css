@@ -73,3 +73,6 @@ textarea{background:#211b30;color:white;border-color:#554a67}
 #sheet #modal-body{margin-top:7px}
 #sheet #modal-reward{font-size:17px;font-weight:620;line-height:1.4}
 #sheet #claim-note{line-height:1.45;margin:14px 0;color:var(--muted)}
+#sheet a{color:#d7bdff;text-underline-offset:3px}
+.uteens #sheet a{color:#5630b1}
+#sheet :is(b,strong) b,#sheet #modal-title b{font-weight:900}

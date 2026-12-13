@@ -99,3 +99,28 @@ button,a,input,select,textarea{outline-offset:3px} :focus-visible{outline:2px so
 
 .gift-list .gift-pick{flex-shrink:0;height:auto;min-width:0}
 .gift-pick span{overflow-wrap:anywhere}
+
+#gift-form [hidden]{display:none}
+#gift-form .mail-tools{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0 0}
+#gift-form .mail-tools button{min-height:32px;padding:4px 8px;min-width:30px}
+#gift-form .window-editor{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:52px;padding:10px 12px;color:var(--ink);font:400 15px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+#gift-form .window-editor:focus{outline:2px solid #61745b}
+#gift-form .wide .window-editor{min-height:90px}
+#gift-form .form-grid>*{min-width:0}
+#window-panel{position:sticky;top:16px;min-width:0}
+#window-panel h3{margin:0 0 8px}
+#window-state{width:100%;margin-bottom:10px;padding:10px;border:1px solid var(--line);background:white;border-radius:10px;font-size:14px}
+#window-frame{display:block;width:100%;height:min(740px,75dvh);border:6px solid #242427;border-radius:32px;background:#141122}
+#toggle-preview{display:none}
+@media(min-width:1280px){
+  #tab-gifts .gift-editor-layout{grid-template-columns:190px minmax(0,1fr) clamp(332px,25vw,402px)}
+  #gift-form .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:1279px){
+  #toggle-preview{display:block;position:sticky;top:8px;z-index:5;margin:0 auto 12px;background:#242427;color:white}
+  #window-panel{display:none}
+  #window-panel.visible{display:block;position:fixed;inset:76px 0 auto;margin:auto;width:min(402px,98vw);background:#f5f5f1;padding:10px;border-radius:18px;box-shadow:0 0 0 100vmax #17172077;z-index:4}
+  #window-panel h3{display:none}
+  #window-frame{height:min(740px,calc(100dvh - 174px))}
+  #tab-gifts:has(#window-panel.visible) #toggle-preview{position:fixed;left:50%;transform:translateX(-50%);white-space:nowrap}
+}

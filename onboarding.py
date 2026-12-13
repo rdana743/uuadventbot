@@ -77,6 +77,10 @@ def daytime(timestamp):
     return int(local.replace(hour=11,minute=0,second=0,microsecond=0).timestamp())
 
 
+def calendar_prefix(track):
+    return "" if track == "adult" else "teen_"
+
+
 def reply(db,user,msg,start,app_url):
     c=config(db)
     if not c["enabled"]: return None
@@ -136,7 +140,7 @@ def reply(db,user,msg,start,app_url):
         t=next(t for t in c["tracks"] if t["key"]==row["track"])
         body=f"Выбор сохранён: {row['direction']} · {t['name']}.\n\nТеперь ход за тобой. Открывай окошко и смотри, что приготовила школа."
         if text in (OPEN,"Открыть мини-приложение"):
-            return {"text":"Открывай календарь. Внутри найдёшь задания школ и свою коллекцию подарков.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мой адвент","web_app":{"url":app_url if t["key"]=="adult" else app_url+"?section="+t["anchor"]+("&branch=uteens" if t["key"]=="teen" else "")}}]]}}
+            return {"text":"Открывай календарь. Внутри найдёшь задания школ и свою коллекцию подарков.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мой адвент","web_app":{"url":app_url+"?branch=uteens&section="+t["anchor"] if calendar_prefix(t["key"]) else app_url}}]]}}
         buttons=[OPEN,SWITCH]
     markup={"keyboard":[[b if isinstance(b,dict) else {"text":b}] for b in buttons],"resize_keyboard":True,"is_persistent":True} if buttons else {"remove_keyboard":True}
     return {"text":prefix+body,"reply_markup":markup}

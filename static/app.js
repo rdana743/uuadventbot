@@ -193,14 +193,17 @@ function drawSheet(g){
   $('#modal-day').textContent=number(g.day);
   $('#sheet-art').src=g.image_url||(school?'art/schools/'+school[1]+'.webp':art(g.day));
   $('#modal-topic').textContent=category&&category!==title&&category!==host?category:'';
-  $('#modal-title').textContent=title;
-  $('#modal-teaser').textContent=formatWindowText(g.teaser);
-  $('#modal-body').textContent=formatWindowText(g.body);
+  for(const key of ['title','teaser','body','reward']){
+    const node=$('#modal-'+key);
+    const text=g[key]||'';
+    const entities=g.formatting?.[key];
+    if(entities?.length)node.innerHTML=formattedText(text,entities);
+    else node.textContent=['teaser','body'].includes(key)?formatWindowText(text):text.trim();
+  }
   $('#task').hidden=g.claimed||direct;
   $('#response-wrap').hidden=g.claimed||pending||direct;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
   const reward=g.reward?.trim();
-  $('#reward-wrap').hidden=!g.claimed||!reward||reward===title;
-  $('#modal-reward').textContent=reward||'';
+  $('#reward-wrap').hidden=!g.claimed||!reward||(reward===title&&!g.formatting?.reward?.length);
   $('#claim-note').textContent=g.claimed?'Сохранено в разделе «Подарки».':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Пришли новую ссылку.':'';
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
@@ -248,13 +251,28 @@ async function refresh(){
 }
 let entryDay=Number(new URLSearchParams(location.search).get('day')) || null;
 const entrySection=new URLSearchParams(location.search).get('section') || location.hash.slice(1);
-navigate(pages.includes(entrySection) ? entrySection : 'today');refresh();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+if(window.parent!==window&&new URLSearchParams(location.search).get('window-preview')==='1'){
+  $('main').hidden=true;
+  sheet.querySelector('article').inert=true;
+  sheet.onclick=null;
+  sheet.oncancel=event=>event.preventDefault();
+  window.previewWindow=gift=>{
+    const changed=state?.gifts[0].day!==gift.day;
+    state={gifts:[gift]};
+    drawSheet(gift);
+    if(!sheet.open)sheet.showModal();
+    if(changed)sheet.scrollTop=0;
+  };
+}else{
+  navigate(pages.includes(entrySection)?entrySection:'today');
+  refresh();
+  scheduleMidnight();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+}
 function scheduleMidnight(){
   const now=Date.now(), day=86400000, offset=3*3600000;
   setTimeout(()=>{refresh();scheduleMidnight()},day-(now+offset)%day+200);
 }
-scheduleMidnight();
 
 function useTelegramLink(id, open) {
   const link = document.getElementById(id);

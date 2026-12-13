@@ -31,7 +31,7 @@ async function loadJourney(){
     const group=document.createElement('fieldset');
     journeyField(group,t.key+'-label','Ответ участника',t.label,'text');
     journeyField(group,t.key+'-name','Название ветки',t.name,'text');
-    journeyField(group,t.key+'-anchor','Куда открыть mini-app',t.anchor,t.key==='adult'?{today:'Главный экран адвента'}:{today:'Сегодня',calendar:'Календарь',collection:'Подарки'});
+    journeyField(group,t.key+'-anchor',t.key==='adult'?'Основной адвент':'Адвент Uteens',t.anchor,t.key==='adult'?{today:'Главный экран адвента'}:{today:'Сегодня',calendar:'Календарь',collection:'Подарки'});
     $('#journey-tracks').append(group);
   }
   journeyForm.elements.enabled.checked=journey.enabled;

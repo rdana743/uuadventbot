@@ -54,22 +54,7 @@ function renderOverview({first,early,next_day,next_date,queue}) {
 $('#ops-edit').onclick = () => setTab('gifts',1);
 $('#ops-review').onclick = () => setTab('reviews');
 function campaignText(campaign){
-  const text=campaign.body||'';
-  const entities=JSON.parse(campaign.entities||'[]');
-  const stops=[...new Set([0,text.length,...entities.flatMap(e=>[e.offset,e.offset+e.length])])].sort((a,b)=>a-b);
-  const tags={bold:'b',italic:'i',underline:'u',strikethrough:'s'};
-  return stops.slice(1).map((end,i)=>{
-    const start=stops[i];
-    let html=escape(text.slice(start,end)).replace(/\n/g,'<br>');
-    for(const entity of entities.filter(e=>e.offset<=start && e.offset+e.length>=end)){
-      const tag=tags[entity.type];
-      if(tag)html='<'+tag+'>'+html+'</'+tag+'>';
-      else if(entity.type==='text_link' && /^https?:\/\//i.test(entity.url)){
-        html='<a href="'+escape(entity.url)+'" target="_blank" rel="noopener noreferrer">'+html+'</a>';
-      }
-    }
-    return html;
-  }).join('');
+  return formattedText(campaign.body||'',JSON.parse(campaign.entities||'[]'));
 }
 function campaignSegment(c){
   const filters=JSON.parse(c.filters||'{}');
@@ -83,7 +68,7 @@ $('#add-teen-day').onclick=async()=>{try{const {day}=await api('/api/admin/teen-
 async function loadGifts(giftDay){const version=++giftLoad;
   giftForm.hidden=true;$('#gift-list').replaceChildren();
   try{let d=await api('/api/admin/gifts'+giftScope);if(version!==giftLoad)return;gifts=d.gifts;giftForm.hidden=false;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title||'Черновик')}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 const giftForm=$('#gift-form');
 const fileInput=$('#gift-file');
 let imageChange, coverRevision=0;
@@ -91,6 +76,7 @@ function showCover(src){
   const preview=$('#gift-preview');
   if(src)preview.src=src;else preview.removeAttribute('src');
   preview.hidden=!src;
+  updateWindowPreview();
   $('#gift-remove').hidden=!src;
 }
 function resetGiftCover(g){
@@ -101,7 +87,7 @@ function resetGiftCover(g){
 }
 function syncGiftMode(){
   const required=giftForm.elements.task_mode.value!=='direct';
-  const publish=!giftScope||giftForm.elements.active.checked;giftForm.elements.title.required=publish;giftForm.elements.reward.required=publish;giftForm.elements.body.required=required&&publish;
+  updateWindowPreview();
   giftForm.elements.body.closest('label').hidden=!required;
 }
 giftForm.elements.active.onchange=giftForm.elements.task_mode.onchange=syncGiftMode;
@@ -129,7 +115,16 @@ fileInput.onchange=async()=>{
 };
 giftForm.onsubmit=async event=>{
   event.preventDefault();
-  const g=Object.fromEntries(new FormData(giftForm));
+  const g=windowDraft();
+  if(!giftScope||giftForm.elements.active.checked){
+    for(const key of g.task_mode==='direct'?['title','reward']:['title','body','reward']){
+      if(!g[key].trim()){
+        windowEditors[key].focus();
+        toast('Заполните поле «'+windowEditors[key].getAttribute('aria-label')+'»');
+        return;
+      }
+    }
+  }
   g.day=Number(g.day);g.active=giftForm.elements.active.checked;
   if(imageChange!==undefined)g.image=imageChange;
   const save=giftForm.querySelector('.primary-button');
@@ -182,10 +177,10 @@ function showMailSize(){
 mailEditor.oninput=showMailSize;
 mailEditor.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))};
 mailEditor.ondrop=e=>e.preventDefault();
-for(const button of $$('.mail-tools button')){
+function bindFormat(button,editor,changed){
   button.onmousedown=e=>e.preventDefault();
   button.onclick=()=>{
-    mailEditor.focus();
+    editor.focus();
     if(button.dataset.variable){document.execCommand('insertText',false,'{'+button.dataset.variable+'}');showMailSize();return}
     let url=null;
     if(button.dataset.format==='createLink'){
@@ -196,9 +191,65 @@ for(const button of $$('.mail-tools button')){
     }
     document.execCommand('styleWithCSS',false,false);
     document.execCommand(button.dataset.format,false,url);
-    showMailSize();
+    changed();
   };
 }
+for(const button of $$('.mail-tools button'))bindFormat(button,mailEditor,showMailSize);
+
+const previewFrame=$('#window-frame');
+const previewState=$('#window-state');
+const windowEditors={};
+for(const key of ['title','teaser','body','reward']){
+  const input=giftForm.elements[key];
+  const editor=document.createElement('div');
+  editor.className='window-editor';
+  editor.contentEditable='true';
+  editor.setAttribute('role','textbox');
+  editor.setAttribute('aria-multiline','true');
+  editor.setAttribute('aria-label',input.parentElement.firstChild.textContent);
+  editor.onpaste=mailEditor.onpaste;
+  editor.ondrop=mailEditor.ondrop;
+  const toolbar=$('#tab-mailings [data-format]').parentElement.cloneNode(true);
+  for(const button of toolbar.querySelectorAll('button'))bindFormat(button,editor,updateWindowPreview);
+  input.required=false;
+  input.hidden=true;
+  input.after(toolbar,editor);
+  windowEditors[key]=editor;
+}
+function fillWindowEditors(g){
+  const formats=JSON.parse(g.formatting||'{}');
+  for(const [key,editor] of Object.entries(windowEditors)){
+    editor.innerHTML=formattedText(g[key]||'',formats[key]||[]);
+  }
+  const url=new URL('index.html?window-preview=1'+(giftScope?'&branch=uteens':''),document.baseURI);
+  if(previewFrame.src!==url.href)previewFrame.src=url.href;
+}
+function windowDraft(){
+  const gift=Object.fromEntries(new FormData(giftForm));
+  gift.formatting={};
+  for(const [key,editor] of Object.entries(windowEditors)){
+    const {message,entities}=mailContent(editor);
+    gift[key]=message;
+    if(entities.length)gift.formatting[key]=entities;
+  }
+  return gift;
+}
+function updateWindowPreview(){
+  const gift=windowDraft();
+  previewState.options[1].disabled=gift.task_mode!=='review';
+  if(previewState.selectedOptions[0].disabled)previewState.value='open';
+  previewFrame.contentWindow?.previewWindow?.({
+    ...gift,day:Number(gift.day),school:gift.host,image_url:$('#gift-preview').getAttribute('src'),
+    claimed:previewState.value==='claimed',submission_status:previewState.value
+  });
+}
+previewFrame.onload=previewState.onchange=updateWindowPreview;
+giftForm.addEventListener('input',updateWindowPreview);
+$('#toggle-preview').onclick=event=>{
+  const open=$('#window-panel').classList.toggle('visible');
+  event.currentTarget.textContent=open?'Вернуться к редактору':'Показать на телефоне';
+  event.currentTarget.setAttribute('aria-expanded',String(open));
+};
 function renderMailFiles(){
   $('#mail-file-list').replaceChildren(...mailFiles.map((file,i)=>{
     const row=document.createElement('li'),remove=document.createElement('button');

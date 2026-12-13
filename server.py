@@ -163,6 +163,9 @@ def init_db():
             CREATE TABLE IF NOT EXISTS teen_funnel_hosts (
                 day INTEGER PRIMARY KEY REFERENCES teen_gifts(day),name TEXT NOT NULL);
         """)
+        for table in ("gifts", "teen_gifts"):
+            if "formatting" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN formatting TEXT NOT NULL DEFAULT '{{}}'")
         db.executemany("INSERT OR IGNORE INTO teen_gifts(day) VALUES(?)",((day,) for day in range(1,17)))
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
@@ -278,6 +281,10 @@ def public_gift(gift, available, claimed, status):
     item.update(unlocked=gift["day"]<=available, claimed=claimed)
     if item["unlocked"]:
         item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
+        formatting=json.loads(gift["formatting"])
+        if not claimed:
+            formatting.pop("reward",None)
+        item["formatting"]=formatting
         item["submission_status"]=None if gift["task_mode"]=="direct" else status
         if claimed:
             item.update({key:gift[key] for key in ("reward","action_url","action_label")})
@@ -600,7 +607,7 @@ class Handler(BaseHTTPRequestHandler):
                     response=onboarding.reply(db,user,msg,start,APP_URL)
                     if response and start:
                         profile=onboarding.profile(db,user["id"])
-                        if profile: response=returning_participant(db,user,"teen_" if profile["track"]=="teen" else "")
+                        if profile: response=returning_participant(db,user,onboarding.calendar_prefix(profile["track"]))
                     if response:return self.json({"method":"sendMessage","chat_id":chat["id"],**response})
                 if start:
                     steps, pos = read_flow(db), 0
@@ -731,10 +738,26 @@ class Handler(BaseHTTPRequestHandler):
                         if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"): raise ValueError()
                     except ValueError:
                         return self.json({"error":"Не удалось прочитать изображение"},400)
+                formatting={}
+                if "formatting" in gift:
+                    if not isinstance(gift["formatting"],dict):
+                        return self.json({"error":"Проверьте форматирование окошка"},400)
+                    for key in ("title","teaser","body","reward"):
+                        entities=gift["formatting"].get(key)
+                        if entities:
+                            try:
+                                clean,_=mailing_content.validate(gift.get(key,""),entities,[])
+                                formatting[key]=json.loads(clean)
+                            except ValueError as error:
+                                return self.json({"error":str(error)},400)
+                else:
+                    previous=db.execute(f"SELECT * FROM {prefix}gifts WHERE day=?",(day,)).fetchone()
+                    if previous:
+                        formatting={k:v for k,v in json.loads(previous["formatting"]).items() if gift.get(k)==previous[k]}
                 fields=(gift.get("title",""),gift.get("category",""),gift.get("teaser",""),gift.get("body",""),gift.get("reward",""),gift.get("action_label",""),gift.get("action_url",""),gift.get("icon","✳"),int(bool(gift.get("active",True))),day)
                 db.execute(f"""INSERT INTO {prefix}gifts(title,category,teaser,body,reward,action_label,action_url,icon,active,day) VALUES(?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(day) DO UPDATE SET title=excluded.title,category=excluded.category,teaser=excluded.teaser,body=excluded.body,reward=excluded.reward,action_label=excluded.action_label,action_url=excluded.action_url,icon=excluded.icon,active=excluded.active""",fields)
-                db.execute(f"UPDATE {prefix}gifts SET task_mode=? WHERE day=?",(mode,day))
+                db.execute(f"UPDATE {prefix}gifts SET task_mode=?,formatting=? WHERE day=?",(mode,json.dumps(formatting),day))
                 if "gift_dm" in gift:
                     db.execute(f"UPDATE {prefix}gifts SET gift_dm=? WHERE day=?",(gift["gift_dm"],day))
                 if "host" in gift:
@@ -841,6 +864,8 @@ class Handler(BaseHTTPRequestHandler):
         ctype="text/html; charset=utf-8" if target.suffix==".html" else "text/css; charset=utf-8" if target.suffix==".css" else "application/javascript; charset=utf-8" if target.suffix==".js" else "image/webp" if target.suffix==".webp" else "application/octet-stream"
         raw=target.read_bytes()
         if target.suffix==".html":
+            if name=="index.html" and "window-preview=1" in self.path:
+                raw=raw.replace(b'<script src="https://telegram.org/js/telegram-web-app.js"></script>',b'')
             base=(BASE_PATH or "")+"/"
             raw=raw.replace(b"<head>",f'<head><base href="{base}">'.encode("utf-8"),1)
         self.send_response(200);self.send_header("Content-Type",ctype);self.send_header("Content-Length",str(len(raw)));self.end_headers();self.wfile.write(raw)
