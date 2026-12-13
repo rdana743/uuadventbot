@@ -67,11 +67,54 @@ let giftScope='',giftLoad=0;
 $('#add-teen-day').onclick=async()=>{try{const {day}=await api('/api/admin/teen-day','POST',{});if(giftScope)await loadGifts(day)}catch(error){toast(error.message)}};
 async function loadGifts(giftDay){const version=++giftLoad;
   giftForm.hidden=true;$('#gift-list').replaceChildren();
-  try{let d=await api('/api/admin/gifts'+giftScope);if(version!==giftLoad)return;gifts=d.gifts;giftForm.hidden=false;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title||'Черновик')}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+  try{let d=await api('/api/admin/gifts'+giftScope);if(version!==giftLoad)return;gifts=d.gifts;buildIconLibrary(d.icons||[]);giftForm.hidden=false;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title||'Черновик')}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);selectIcon(g.icon_url||'');resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 const giftForm=$('#gift-form');
 const fileInput=$('#gift-file');
 let imageChange, coverRevision=0;
+const iconLabels={
+  bhsad:'Британка',education:'Образование',march:'МАРШ',mfs:'Школа кино',mkt:'МКТ',mms:'Школа музыки',msca:'MSCA',scream:'Scream School',unika:'Unika',uteens:'Uteens',
+  bracelet:'Браслет',camera:'Камера',case:'Портфель',chair:'Стул',cinema:'Хлопушка',column:'Колонна',design:'Дизайн',fashion:'Мода',gamepad:'Геймпад',music:'Музыка',nib:'Перо',record:'Пластинка',sculpture:'Скульптура',stars:'Звёзды',tree:'Ёлка'
+};
+function iconName(path){
+  if(!path)return 'Автоматически';
+  if(path.startsWith('art/'))return iconLabels[path.split('/').pop().split('.')[0]]||'Иллюстрация';
+  return (path.startsWith('teen_')?'Uteens':'UU')+' · день '+path.split('/')[1].split('-')[0];
+}
+function selectIcon(path){
+  giftForm.elements.icon_url.value=path;
+  $('#icon-choice').textContent=iconName(path);
+  const thumb=$('#icon-current');
+  thumb.hidden=!path;
+  if(path)thumb.src=path;
+  $$('#icon-library button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.path===path)));
+  $('#icon-picker').open=false;
+  updateWindowPreview();
+}
+$('#icon-auto').onclick=()=>selectIcon('');
+function buildIconLibrary(paths){
+  const library=$('#icon-library');
+  library.replaceChildren();
+  for(const [prefix,title] of [['art/schools/','Школы'],['art/winter/','Зимние иллюстрации'],['','Загруженные обложки']]){
+    const group=paths.filter(path=>prefix?path.startsWith(prefix):!path.startsWith('art/'));
+    if(!group.length)continue;
+    const heading=document.createElement('h4');
+    heading.textContent=title;
+    library.append(heading);
+    for(const path of group){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.path=path;
+      const image=new Image();
+      image.loading='lazy';
+      image.alt='';
+      image.src=path;
+      button.append(image,iconName(path));
+      button.onclick=()=>selectIcon(path);
+      library.append(button);
+    }
+  }
+}
 function showCover(src){
   const preview=$('#gift-preview');
   if(src)preview.src=src;else preview.removeAttribute('src');

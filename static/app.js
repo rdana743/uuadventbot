@@ -34,6 +34,7 @@ const number=day=>String(day).padStart(2,'0');
 const winterArt = ['cinema','case','column','education','record','gamepad','sculpture','design','stars','fashion','bracelet','nib','music','chair','camera'];
 function art(day){
   const gift=getGift(day);
+  if(gift?.icon_url)return gift.icon_url;
   if(gift?.image_url)return gift.image_url;
   return 'art/winter/'+winterArt[(day-1)%winterArt.length]+'.webp';
 }
@@ -59,6 +60,7 @@ function navigate(target){
   page=target;
   pages.forEach(name=>$('#'+name).hidden=name!==page);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.page===page?'page':'false'));
+  if(target==='today')fitHero();
   syncBack();window.scrollTo(0,0);
 }
 function syncBack(){
@@ -68,7 +70,7 @@ function syncBack(){
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 tg?.BackButton?.onClick(()=>$('#invite-sheet').open?$('#invite-sheet').close():sheet.open?sheet.close():navigate('today'));
 function element(tag,text){
-  const node=document.createElement(tag);if(text!=null)node.textContent=text;return node;
+  const node=document.createElement(tag);if(text!=null)node.textContent=keepTogether(String(text));return node;
 }
 function sculpture(day){
   const image=element('img');image.src=art(day);image.alt='';return image;
@@ -96,17 +98,34 @@ function schoolDoor(g){
   const button=element('button');
   button.className='door school-door';button.disabled=!g.unlocked;
   const image=element('img');image.alt='';image.loading='lazy';
-  image.src=school?'art/schools/'+school[1]+'.webp':g.image_url||'art/uu-header.png';
+  image.src=g.icon_url||(school?'art/schools/'+school[1]+'.webp':g.image_url||'art/uu-header.png');
   const label=element('span',name);
   label.append(element('em',g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));
   button.append(element('small',number(g.day)),image,label);
   button.onclick=()=>openGift(g.day);
   return button;
 }
-// Keep short Russian function words with the word that follows.
-function cardTitle(title){
-  return title.replace(/(^|[\s(«])([авикосуя]|во|со|ко|на|по|из|за|до|от|об|не|ни|для|[–—])[ \t]+/giu,'$1$2\u00a0');
+// Replace whitespace one-for-one so UTF-16 formatting offsets remain valid.
+function keepTogether(text){
+  return text.replace(/([а-яё]|во|со|ко|на|по|из|за|до|от|об|не|ни|для|без|при|про|под|над|обо|или|но|из-за|из-под|через|перед|of|[–—])([ \t]+)(?=\S)/giu,
+    (match,word,space,index)=>index&&!/[\s(«“]/.test(text[index-1])?match:word+'\u00a0'.repeat(space.length));
 }
+function typesetLabels(selector){
+  document.querySelectorAll(selector).forEach(node=>{
+    node.textContent=keepTogether(node.textContent);
+  });
+}
+function fitHero(){
+  const hero=$('.hero');
+  if(!hero.offsetWidth)return;
+  hero.classList.remove('wide-title');
+  const title=$('#hero-title');
+  title.style.width='min-content';
+  const wide=title.offsetWidth>title.parentElement.clientWidth;
+  title.style.width='';
+  hero.classList.toggle('wide-title',wide);
+}
+window.addEventListener('resize',fitHero);
 function teenDoor(g){
   const button=element('button');
   button.className='door teen-door';button.disabled=!g.unlocked;
@@ -114,7 +133,7 @@ function teenDoor(g){
   poster.dataset.day=number(g.day);
   poster.append(sculpture(g.day));
   const copy=element('div');copy.className='teen-caption';
-  copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',cardTitle(g.title)),
+  copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',g.title),
     element('em',g.unlocked?status(g):dateFor(g.day)));
   button.append(poster,copy);button.onclick=()=>openGift(g.day);
   return button;
@@ -160,6 +179,8 @@ function render(){
   if(teenCalendar){
     renderTeenToday(gifts,earned,next);
   }
+  typesetLabels('#hero-title,#hero-info,#hero-label,#hero-action,#next-title,#calendar-info,#score');
+  fitHero();
   $('#all-days').onclick=()=>navigate('calendar');
   const rewards=$('#rewards');rewards.replaceChildren();
   for(const g of earned){
@@ -195,14 +216,14 @@ function drawSheet(g){
   const title=g.title.trim();
   $('#modal-category').textContent=host;
   $('#modal-day').textContent=number(g.day);
-  $('#sheet-art').src=g.image_url||(school?'art/schools/'+school[1]+'.webp':art(g.day));
+  $('#sheet-art').src=g.icon_url||g.image_url||(school?'art/schools/'+school[1]+'.webp':art(g.day));
   $('#modal-topic').textContent=category&&category!==title&&category!==host?category:'';
   for(const key of ['title','teaser','body','reward']){
     const node=$('#modal-'+key);
     const text=g[key]||'';
     const entities=g.formatting?.[key];
-    if(entities?.length)node.innerHTML=formattedText(text,entities);
-    else node.textContent=['teaser','body'].includes(key)?formatWindowText(text):text.trim();
+    if(entities?.length)node.innerHTML=formattedText(keepTogether(text),entities);
+    else node.textContent=keepTogether(['teaser','body'].includes(key)?formatWindowText(text):text.trim());
   }
   $('#task').hidden=g.claimed||direct;
   $('#response-wrap').hidden=g.claimed||pending||direct;$('#response-label').textContent=g.task_mode==='review'?'Ссылка на твою работу':'Твой ответ';
@@ -211,6 +232,7 @@ function drawSheet(g){
   $('#claim-note').textContent=g.claimed?'Сохранено в разделе «Подарки».':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Пришли новую ссылку.':'';
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
+  typesetLabels('#modal-category,#modal-topic,#response-label,#claim-note,#gift-action');
 }
 function openGift(day){
   const gift=getGift(day);if(!gift?.unlocked)return;

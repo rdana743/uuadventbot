@@ -163,7 +163,10 @@ def init_db():
             CREATE TABLE IF NOT EXISTS teen_funnel_hosts (
                 day INTEGER PRIMARY KEY REFERENCES teen_gifts(day),name TEXT NOT NULL);
         """)
+        db.execute("CREATE TABLE IF NOT EXISTS archived_covers(path TEXT PRIMARY KEY, content BLOB NOT NULL)")
         for table in ("gifts", "teen_gifts"):
+            if "icon_url" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN icon_url TEXT NOT NULL DEFAULT ''")
             if "formatting" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN formatting TEXT NOT NULL DEFAULT '{{}}'")
         db.executemany("INSERT OR IGNORE INTO teen_gifts(day) VALUES(?)",((day,) for day in range(1,17)))
@@ -276,8 +279,17 @@ def valid_link(value):
     except ValueError:
         return False
 
+def window_icons(db):
+    assets = ROOT / "static"
+    icons = [str(file.relative_to(assets)) for group in ("schools","winter")
+             for file in sorted((assets / "art" / group).glob("*.webp"))]
+    icons.extend(row[0] for row in db.execute(
+        "SELECT path FROM gift_media UNION SELECT path FROM teen_gift_media UNION SELECT path FROM archived_covers"))
+    return icons
+
+
 def public_gift(gift, available, claimed, status):
-    item = {key:gift[key] for key in ("day","title","icon","active","image_url","school")}
+    item = {key:gift[key] for key in ("day","title","icon","active","image_url","school","icon_url")}
     item.update(unlocked=gift["day"]<=available, claimed=claimed)
     if item["unlocked"]:
         item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
@@ -526,6 +538,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith(("/gift-media/","/teen_gift-media/")):
                 prefix="teen_" if path.startswith("/teen_") else ""
                 row=db.execute(f"SELECT content FROM {prefix}gift_media WHERE path=?",(path.lstrip("/"),)).fetchone()
+                if not row:
+                    row=db.execute("SELECT content FROM archived_covers WHERE path=?",(path.lstrip("/"),)).fetchone()
                 if not row: return self.json({"error":"Not found"},404)
                 self.send_response(200)
                 self.send_header("Content-Type","image/jpeg")
@@ -572,7 +586,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
-                return self.json({"gifts":[dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day ORDER BY g.day")],"settings":settings(db)})
+                return self.json({"icons":window_icons(db),"gifts":[dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day ORDER BY g.day")],"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
         path=self.route_path()
@@ -738,6 +752,8 @@ class Handler(BaseHTTPRequestHandler):
                         if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"): raise ValueError()
                     except ValueError:
                         return self.json({"error":"Не удалось прочитать изображение"},400)
+                if gift.get("icon_url") and gift["icon_url"] not in window_icons(db):
+                    return self.json({"error":"Выберите иконку из библиотеки"},400)
                 formatting={}
                 if "formatting" in gift:
                     if not isinstance(gift["formatting"],dict):
@@ -762,7 +778,10 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute(f"UPDATE {prefix}gifts SET gift_dm=? WHERE day=?",(gift["gift_dm"],day))
                 if "host" in gift:
                     db.execute(f"INSERT OR REPLACE INTO {prefix}funnel_hosts VALUES(?,?)",(day,str(gift["host"]).strip()[:100]))
+                if "icon_url" in gift:
+                    db.execute(f"UPDATE {prefix}gifts SET icon_url=? WHERE day=?",(gift["icon_url"] or "",day))
                 if image is not None:
+                    db.execute(f"INSERT OR IGNORE INTO archived_covers SELECT path,content FROM {prefix}gift_media WHERE day=?",(day,))
                     path=""
                     if image:
                         path=f"{prefix}gift-media/{day}-{hashlib.sha256(image).hexdigest()[:20]}.jpg"
