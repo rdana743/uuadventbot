@@ -2,18 +2,22 @@
 .calendar-switch span{white-space:nowrap;font-weight:650}
 .uteens{
   color-scheme:light;--paper:#f4f4f4;--ink:#1e1e1e;--muted:#59585d;--line:#d6d6d6;
+  --night:#161322;
+  --snow:radial-gradient(circle at 19% 23%,#ffffffa6 0 1px,transparent 1.6px) 0 0/69px 61px,
+    radial-gradient(circle at 73% 66%,#ffffff73 0 .7px,transparent 1.4px) 0 0/39px 47px;
   --lime:#adff00;--violet:#8455ff;--lilac:#ede6ff;
   background:#e7e7e7;color:var(--ink)
 }
 .uteens main,.uteens dialog,.uteens #sheet article{background:var(--paper);color:var(--ink)}
 .uteens header{background:var(--ink);padding-block:12px;border:0}
-.uteens header .uu-wordmark{width:82px}
-.uteens header .uteens-logo{width:102px;height:auto;filter:invert(1)}
+.uteens .teen-wordmark{width:94px;height:29px;overflow:hidden}
+.uteens header span{font-size:14px;font-weight:550;letter-spacing:0;color:#f4f4f4}
+.uteens header .uteens-logo{display:block;width:110px;max-width:none;height:auto;filter:invert(1)}
 .uteens h1,.uteens h2,.uteens .hero h1,.uteens #calendar h1,.uteens #collection h1{font-weight:620;letter-spacing:-.045em;line-height:1.04}
 .uteens small{font-size:13px;font-weight:500;letter-spacing:0}
 .uteens .hero{margin:18px 18px 0;padding:0 0 20px;gap:14px;min-height:0;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink)}
 .uteens .orbit,.uteens .door::after{display:none}
-.uteens .hero #hero-art{position:static;z-index:auto;width:100%;height:clamp(150px,40vw,215px);object-fit:contain;padding:12px;background:linear-gradient(115deg,var(--lilac) 0 64%,#ae8eff 64% 85%,var(--violet) 85%);filter:none}
+.uteens .hero #hero-art{position:static;z-index:auto;width:100%;height:clamp(150px,40vw,215px);object-fit:contain;padding:12px;background:var(--snow),radial-gradient(ellipse at 55% 90%,#554080,var(--night) 78%);filter:none}
 .uteens .hero-copy{width:100%;padding:4px 20px 0}
 .uteens .hero-copy small,.uteens .teen-caption small,.uteens .teen-caption em{color:var(--muted)}
 .uteens .hero h1{font-size:clamp(30px,8vw,42px);margin:7px 0}
@@ -28,12 +32,13 @@
 .uteens #calendar,.uteens #collection{padding:26px 18px}
 .uteens #calendar h1,.uteens #collection h1{font-size:36px;margin:0 0 10px}
 .uteens #calendar-info{color:var(--muted)}
-.uteens .awaiting-windows #doors{display:block;min-height:180px;border-radius:14px;background:var(--lilac) url('art/schools/uteens.webp') center/auto 84% no-repeat}
+.uteens .awaiting-windows #doors{display:block;min-height:180px;border-radius:14px;background:url('art/winter/tree.webp') center/auto 88% no-repeat,var(--snow),var(--night)}
 .uteens #doors,.uteens #peek-doors{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .uteens .teen-door,.uteens #peek-doors .teen-door{display:flex;flex-direction:column;justify-content:flex-start;padding:0;gap:0;min-height:0;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink)}
-.uteens .teen-poster{width:100%;background:var(--lilac);display:grid;place-items:center}
-.uteens .teen-door:nth-child(3n+2) .teen-poster{background:var(--lime)}
-.uteens .teen-door:nth-child(3n) .teen-poster{background:#ae8eff}
+.uteens .teen-poster{position:relative;width:100%;background:var(--snow),#292139;display:grid;place-items:center}
+.uteens .teen-door:nth-child(3n+2) .teen-poster{background-color:#25342e}
+.uteens .teen-door:nth-child(3n) .teen-poster{background-color:#222b3a}
+.uteens .teen-poster::before{content:attr(data-day);position:absolute;top:10px;left:12px;color:#fff;font-size:23px;line-height:1;font-weight:630;letter-spacing:-.05em}
 .uteens .teen-door .teen-poster img{position:static;z-index:auto;opacity:1;width:100%;height:clamp(88px,25vw,136px);padding:8px;object-fit:contain}
 .uteens .teen-caption{padding:12px;display:grid;gap:6px;min-width:0}
 .uteens .teen-caption small,.uteens .teen-caption em{font-size:12px;line-height:1.3;font-style:normal;font-weight:450}
@@ -43,7 +48,7 @@
 .uteens nav{background:var(--paper);border-color:var(--line)}
 .uteens nav button{min-height:44px;background:transparent;color:var(--muted);border-radius:0}
 .uteens nav button[aria-current=page]{color:var(--ink);background:transparent;box-shadow:inset 0 3px var(--violet);font-weight:650}
-.uteens .cover{background:var(--lilac);color:var(--ink)}
+.uteens .cover{background:var(--snow),var(--night);color:white}
 .uteens .cover img{right:12%;width:48%;object-fit:contain}
 .uteens .empty,.uteens .row,.uteens .wish-card,.uteens #reward-wrap,.uteens .invite-preview,.uteens #invite-styles{background:#fff;color:var(--ink);border-color:var(--line)}
 .uteens .row img{background:var(--lilac)}

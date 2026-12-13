@@ -10,9 +10,13 @@ if(teenCalendar){
   document.title='Адвент для школьников · Uteens';
   const teenLogo=new Image(139,54);
   teenLogo.src='art/uteens-logo.png';
-  teenLogo.alt='Uteens · часть Universal University';
+  teenLogo.alt='Uteens';
   teenLogo.className='uteens-logo';
-  document.querySelector('header span').replaceWith(teenLogo);
+  const wordmark=document.createElement('div');
+  wordmark.className='teen-wordmark';
+  wordmark.append(teenLogo);
+  document.querySelector('header .uu-wordmark').replaceWith(wordmark);
+  document.querySelector('header span').textContent='Адвент для школьников';
   switchCalendar.href='?section=today';
   switchCalendar.querySelector('b').textContent='Основной адвент';
   switchCalendar.querySelector('span').textContent='UU ↗';
@@ -32,10 +36,6 @@ const winterArt = ['cinema','case','column','education','record','gamepad','scul
 function art(day){
   const gift=getGift(day);
   if(gift?.image_url)return gift.image_url;
-  if(teenCalendar){
-    const covers={'МКТ':'mkt','ВО':'uteens','Uteens':'uteens','Ютинс':'uteens'};
-    return 'art/schools/'+(Object.hasOwn(covers,gift?.school)?covers[gift.school]:'uteens')+'.webp';
-  }
   return 'art/winter/'+winterArt[(day-1)%winterArt.length]+'.webp';
 }
 const drafts=new Map();
@@ -104,6 +104,7 @@ function teenDoor(g){
   const button=element('button');
   button.className='door teen-door';button.disabled=!g.unlocked;
   const poster=element('div');poster.className='teen-poster';
+  poster.dataset.day=number(g.day);
   poster.append(sculpture(g.day));
   const copy=element('div');copy.className='teen-caption';
   copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',g.title),
@@ -114,7 +115,7 @@ function teenDoor(g){
 function renderTeenToday(gifts,earned,next){
   const cover=featured||next||earned[earned.length-1];
   $('#hero-art').hidden=false;
-  $('#hero-art').src=cover?art(cover.day):'art/schools/uteens.webp';
+  $('#hero-art').src=cover?.image_url||'art/winter/tree.webp';
   $('#hero-label').textContent=featured?'День '+number(featured.day)+(featured.school?' · '+featured.school:''):'Адвент Uteens';
   $('#hero-title').textContent=featured?.title||(next?'До следующего окошка':earned.length?'Подарки собраны':'Скоро открытие');
   $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||''):
