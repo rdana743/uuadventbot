@@ -48,17 +48,19 @@
 .uteens #calendar h1,.uteens #collection h1{font-size:36px;margin:0 0 10px}
 .uteens #calendar-info{color:var(--muted)}
 .uteens .awaiting-windows #doors{display:block;min-height:180px;border-radius:14px;background:url('art/winter/tree.webp') center/auto 88% no-repeat,var(--snow),var(--night)}
-.uteens #doors,.uteens #peek-doors{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.uteens #doors,.uteens #peek-doors{display:flex;flex-wrap:wrap;gap:10px}
+.uteens .teen-door{flex:1 0 min-content;min-width:calc(50% - 5px);max-width:100%}
+.uteens .teen-poster{contain:inline-size}
 .uteens .teen-door,.uteens #peek-doors .teen-door{display:flex;flex-direction:column;justify-content:flex-start;padding:0;gap:0;min-height:0;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink)}
 .uteens .teen-poster{position:relative;width:100%;background:var(--snow),linear-gradient(116deg,var(--lilac) 60%,var(--lavender) 60%);display:grid;place-items:center}
 .uteens .teen-door:nth-child(3n+2) .teen-poster{background:var(--snow),linear-gradient(116deg,#edf8d8 60%,var(--lime) 60%)}
 .uteens .teen-door:nth-child(3n) .teen-poster{background:var(--snow),linear-gradient(116deg,#ddd3ff 60%,#c2afef 60%)}
 .uteens .teen-poster::before{content:attr(data-day);position:absolute;top:10px;left:12px;color:var(--ink);font-size:23px;line-height:1;font-weight:630;letter-spacing:-.05em}
 .uteens .teen-door .teen-poster img{position:static;z-index:auto;opacity:1;width:100%;height:clamp(88px,25vw,136px);padding:8px;object-fit:contain}
-.uteens .teen-caption{padding:12px;display:grid;gap:6px;min-width:0}
+.uteens .teen-caption{padding:12px 10px;display:flex;flex:1;flex-direction:column;gap:7px;min-width:0;overflow-wrap:break-word}
 .uteens .teen-caption small,.uteens .teen-caption em{font-size:12px;line-height:1.3;font-style:normal;font-weight:450}
-.uteens .teen-caption strong,.uteens #peek-doors .teen-caption strong{font-size:19px;letter-spacing:-.025em;line-height:1.12;overflow-wrap:anywhere}
-.uteens .teen-door:only-child{grid-column:1/-1}
+.uteens .teen-caption strong,.uteens #peek-doors .teen-caption strong{font-size:clamp(15px,4vw,18px);letter-spacing:-.02em;line-height:1.24;text-wrap:balance}
+.uteens .teen-caption em{margin-top:auto;padding-top:4px}
 .uteens .teen-door:only-child .teen-poster img{height:clamp(145px,44vw,225px)}
 .uteens nav{background:var(--paper);border-color:var(--line)}
 .uteens nav button{min-height:44px;background:transparent;color:var(--muted);border-radius:0}
@@ -86,14 +88,14 @@
 .uteens .wish-card #wish-choose{background:var(--lime);color:var(--ink)}
 .uteens textarea{background:#fff;border-color:var(--line);color:var(--ink)}
 
-.uteens #peek-doors{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.uteens #peek-doors .teen-door{background:#221f2c;color:white;border:0;text-align:left}
+.uteens #peek-doors{gap:7px}
+.uteens #peek-doors .teen-door{min-width:calc((100% - 14px)/3);background:#221f2c;color:white;border:0;text-align:left}
 .uteens #peek-doors .teen-poster img{height:clamp(76px,22vw,115px)}
 .uteens #peek-doors .teen-poster::before{font-size:13px;top:7px;left:8px}
 .uteens #peek-doors .teen-caption{padding:10px;gap:4px}
 .uteens #peek-doors .teen-caption strong{font-size:15px}
 .uteens #peek-doors .teen-caption :is(small,em){font-size:11px;color:#d4cbdd}
-.uteens #peek-doors .teen-door:only-child{display:grid;grid-template-columns:34% 1fr;align-items:center}
+.uteens #peek-doors .teen-door:only-child{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);align-items:center}
 .uteens main:has(#today:not([hidden])) nav{background:#1b1823;border-color:#423d4d}
 .uteens main:has(#today:not([hidden])) nav button{color:#c9c2d3}
 .uteens main:has(#today:not([hidden])) nav [aria-current=page]{border-radius:12px;background:#393042;color:white;box-shadow:none}

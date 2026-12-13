@@ -103,6 +103,10 @@ function schoolDoor(g){
   button.onclick=()=>openGift(g.day);
   return button;
 }
+// Keep short Russian function words with the word that follows.
+function cardTitle(title){
+  return title.replace(/(^|[\s(«])([авикосуя]|во|со|ко|на|по|из|за|до|от|об|не|ни|для|[–—])[ \t]+/giu,'$1$2\u00a0');
+}
 function teenDoor(g){
   const button=element('button');
   button.className='door teen-door';button.disabled=!g.unlocked;
@@ -110,7 +114,7 @@ function teenDoor(g){
   poster.dataset.day=number(g.day);
   poster.append(sculpture(g.day));
   const copy=element('div');copy.className='teen-caption';
-  copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',g.title),
+  copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',cardTitle(g.title)),
     element('em',g.unlocked?status(g):dateFor(g.day)));
   button.append(poster,copy);button.onclick=()=>openGift(g.day);
   return button;
