@@ -69,7 +69,22 @@
 .uteens .empty,.uteens .row,.uteens .wish-card,.uteens #reward-wrap,.uteens .invite-preview,.uteens #invite-styles{background:#fff;color:var(--ink);border-color:var(--line)}
 .uteens .row img{background:var(--lilac)}
 .uteens .wish-card small,.uteens .upcoming small,.uteens .invite-preview strong,.uteens #invite-styles span{color:var(--muted)}
-.uteens .wish-card::before{display:none}
+.uteens .wish-card{padding:114px 20px 16px}
+.uteens .wish-card::before{
+  content:"";position:absolute;inset:0 0 auto;width:100%;height:94px;opacity:1;transform:none;
+  background:url("art/winter/stars.webp") right 8% center/auto 115% no-repeat,
+    linear-gradient(116deg,var(--lime) 0 49%,var(--lilac) 49% 62%,#ae8eff 62% 100%);
+  border:0;border-radius:0
+}
+.uteens .wish-card::after{
+  content:"";position:absolute;top:31px;left:20px;width:99px;height:26px;
+  background:url("art/uteens-logo.png") left top/99px auto no-repeat;pointer-events:none
+}
+.uteens .wish-card p{
+  color:#49474c;font-size:15px;line-height:1.45;font-weight:400;
+  text-shadow:none;letter-spacing:normal
+}
+.uteens .wish-card #wish-choose{background:var(--lime);color:var(--ink)}
 .uteens textarea{background:#fff;border-color:var(--line);color:var(--ink)}
 
 .uteens #peek-doors{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
