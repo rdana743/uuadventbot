@@ -15,20 +15,36 @@
 .uteens header .uteens-logo{display:block;width:110px;max-width:none;height:auto;filter:invert(1)}
 .uteens h1,.uteens h2,.uteens .hero h1,.uteens #calendar h1,.uteens #collection h1{font-weight:620;letter-spacing:-.045em;line-height:1.04}
 .uteens small{font-size:13px;font-weight:500;letter-spacing:0}
-.uteens .hero{margin:18px 18px 0;padding:0 0 20px;gap:14px;min-height:0;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink)}
-.uteens .orbit,.uteens .door::after{display:none}
-.uteens .hero #hero-art{position:static;z-index:auto;width:100%;height:clamp(150px,40vw,215px);object-fit:contain;padding:12px;background:var(--snow),radial-gradient(ellipse at 55% 90%,#554080,var(--night) 78%);filter:none}
-.uteens .hero-copy{width:100%;padding:4px 20px 0}
-.uteens .hero-copy small,.uteens .teen-caption small,.uteens .teen-caption em{color:var(--muted)}
-.uteens .hero h1{font-size:clamp(30px,8vw,42px);margin:7px 0}
-.uteens .hero-copy p,.uteens .wish-card p{color:var(--muted);text-shadow:none}
-.uteens .hero button,.uteens .primary,.uteens .secondary,.uteens #wish-choose,.uteens .invite-cta{background:var(--ink);color:white;letter-spacing:0}
-.uteens .hero button{margin-inline:20px;background:var(--lime);color:var(--ink)}
-.uteens .progress{padding:18px 22px}
-.uteens #segments i{background:#ddd}
-.uteens #segments .done{background:var(--violet)}
-.uteens #peek .peek-head button,.uteens .calendar-switch,.uteens #wish-share,.uteens #invite-fallback{color:var(--ink)}
-.uteens .calendar-switch{margin:16px 22px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:15px 0}
+/* Today follows the full-bleed winter composition of the main advent. */
+.uteens main:has(#today:not([hidden])){
+  background:repeating-linear-gradient(90deg,transparent 0 49px,#ffffff08 49px 50px),#14121b;
+  color:#faf8ff
+}
+.uteens header{border-bottom:1px solid #ffffff19}
+.uteens .hero{
+  min-height:clamp(298px,80vw,365px);padding:30px 18px 22px;
+  background:radial-gradient(ellipse at 98% 103%,#8271db,transparent 45%),
+    radial-gradient(ellipse at 10% 112%,#633fa9,transparent 57%),
+    linear-gradient(132deg,#16131d 12%,#29203c 64%,#3e2d61)
+}
+.uteens .hero #hero-art{top:8%;right:-6%;width:52%;height:70%;object-fit:contain}
+.uteens .hero-copy{width:63%;overflow-wrap:anywhere}
+.uteens .hero-copy small{color:#d9d4e4;font-weight:600}
+.uteens .hero h1{font-size:clamp(34px,8.6vw,48px);font-weight:760;margin:12px 0}
+.uteens .hero-copy p{color:#f0eaf8}
+.uteens .hero button{background:var(--lime);color:var(--ink)}
+.uteens .progress{padding:21px 18px}
+.uteens .progress span,.uteens .upcoming p{color:#ccc6d8}
+.uteens #segments i{background:#393443}
+.uteens #segments .done{background:var(--lime)}
+.uteens .calendar-switch{margin:0 18px 22px;border-color:#514b5c}
+.uteens #peek{padding:0 18px 18px}
+.uteens #peek .peek-head button,.uteens .upcoming small{color:#d6c6ff}
+.uteens .upcoming{margin-inline:18px;border-color:#433d4f}
+.uteens #wish-share,.uteens #invite-fallback{color:var(--ink)}
+.uteens .primary,.uteens .secondary,.uteens #wish-choose,.uteens .invite-cta{background:var(--ink);color:white;letter-spacing:0}
+.uteens .wish-card p,.uteens .teen-caption small,.uteens .teen-caption em{color:var(--muted)}
+.uteens .door::after{display:none}
 .uteens #calendar,.uteens #collection{padding:26px 18px}
 .uteens #calendar h1,.uteens #collection h1{font-size:36px;margin:0 0 10px}
 .uteens #calendar-info{color:var(--muted)}
@@ -55,3 +71,16 @@
 .uteens .wish-card small,.uteens .upcoming small,.uteens .invite-preview strong,.uteens #invite-styles span{color:var(--muted)}
 .uteens .wish-card::before{display:none}
 .uteens textarea{background:#fff;border-color:var(--line);color:var(--ink)}
+
+.uteens #peek-doors{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.uteens #peek-doors .teen-door{background:#221f2c;color:white;border:0;text-align:left}
+.uteens #peek-doors .teen-poster img{height:clamp(76px,22vw,115px)}
+.uteens #peek-doors .teen-poster::before{font-size:13px;top:7px;left:8px}
+.uteens #peek-doors .teen-caption{padding:10px;gap:4px}
+.uteens #peek-doors .teen-caption strong{font-size:15px}
+.uteens #peek-doors .teen-caption :is(small,em){font-size:11px;color:#d4cbdd}
+.uteens #peek-doors .teen-door:only-child{display:grid;grid-template-columns:34% 1fr;align-items:center}
+.uteens main:has(#today:not([hidden])) nav{background:#1b1823;border-color:#423d4d}
+.uteens main:has(#today:not([hidden])) nav button{color:#c9c2d3}
+.uteens main:has(#today:not([hidden])) nav [aria-current=page]{border-radius:12px;background:#393042;color:white;box-shadow:none}
+.uteens main:has(#today:not([hidden])) nav [aria-current=page] i{color:var(--lime)}

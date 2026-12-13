@@ -25,10 +25,9 @@ if(teenCalendar){
   $('#calendar h1').textContent='Календарь';
   $('#calendar>small').hidden=true;
   $('#collection>small').hidden=true;
-  $('#today').append(switchCalendar);
   $('#task small').textContent='Задание';
   $('#reward-wrap small').textContent='Твой подарок';
-  document.querySelectorAll('nav i').forEach(icon=>icon.hidden=true);
+  document.querySelectorAll('nav i').forEach(icon=>icon.setAttribute('aria-hidden','true'));
 }
 if(location.hash.includes('tgWebAppData='))switchCalendar.hash=location.hash;
 const number=day=>String(day).padStart(2,'0');
@@ -152,7 +151,6 @@ function render(){
   }));
   if(teenCalendar){
     renderTeenToday(gifts,earned,next);
-    $('#peek').hidden=gifts.length<2;
   }
   $('#all-days').onclick=()=>navigate('calendar');
   const rewards=$('#rewards');rewards.replaceChildren();
