@@ -172,6 +172,7 @@ def init_db():
         db.executemany("INSERT OR IGNORE INTO teen_gifts(day) VALUES(?)",((day,) for day in range(1,17)))
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
+        sync_calendar_starts(db)
         for idx, row in enumerate(SEED_GIFTS, 1):
             db.execute("INSERT OR IGNORE INTO gifts(day,title,category,teaser,body,reward,action_label,action_url,icon) VALUES(?,?,?,?,?,?,?,?,?)", (idx,*row))
 
@@ -211,6 +212,13 @@ def validate_init_data(init_data):
         return user, params.get("start_param", "")
     except Exception: return None
 
+def sync_calendar_starts(db):
+    # first_seen is UTC. The campaign uses Moscow calendar days (UTC+3).
+    start = settings(db)["campaign_start"]
+    db.execute("""UPDATE users SET started_on=max(:start,date(first_seen,'+3 hours'))
+                  WHERE started_on<>max(:start,date(first_seen,'+3 hours'))""", {"start":start})
+
+
 def day_state(db, user_row, prefix=""):
     cfg = settings(db); today = now_msk().date(); start = date.fromisoformat(cfg["campaign_start"])
     user_start = date.fromisoformat(user_row["started_on"])
@@ -234,8 +242,8 @@ def overview(db):
             "queue":dict(queue)}
 
 def create_or_touch_user(db, telegram_user, start_param):
-    cfg = settings(db); now = now_msk(); start = date.fromisoformat(cfg["campaign_start"])
-    first_date = max(now.date(), start).isoformat()
+    now = now_msk()
+    seen = now.astimezone(timezone.utc).isoformat(timespec="seconds")
     uid = str(telegram_user.get("id")); curr = db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone()
     utm = parse_start_param(start_param)
     if curr:
@@ -243,7 +251,7 @@ def create_or_touch_user(db, telegram_user, start_param):
 
         return db.execute("SELECT * FROM users WHERE id=?",(curr["id"],)).fetchone(),False
     db.execute("""INSERT INTO users(telegram_id,first_name,username,language,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (uid,telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),first_date,iso_now(),iso_now(),utm["source"],utm["medium"],utm["campaign"],utm["content"],utm["term"],start_param))
+      VALUES(?,?,?,?,max(?,(SELECT value FROM settings WHERE key='campaign_start')),?,?,?,?,?,?,?,?)""", (uid,telegram_user.get("first_name", ""),telegram_user.get("username", ""),telegram_user.get("language_code", ""),now.date().isoformat(),seen,seen,utm["source"],utm["medium"],utm["campaign"],utm["content"],utm["term"],start_param))
     row=db.execute("SELECT * FROM users WHERE telegram_id=?",(uid,)).fetchone(); track(db,row["id"],"bot_entry",details={"start_param":start_param})
     return row,True
 
@@ -803,9 +811,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit_detail=", ".join(k for k in data if k in ("campaign_start","campaign_days","brand","welcome_title","welcome_text"))
                 for k,v in data.items():
                     if k in ("campaign_start","campaign_days","brand","welcome_title","welcome_text"):
-                        if k=="campaign_start":date.fromisoformat(str(v))
+                        if k=="campaign_start":v=date.fromisoformat(str(v)).isoformat()
                         if k=="campaign_days" and not (1<=int(v)<=31):return self.json({"error":"Длительность должна быть от 1 до 31 дня"},400)
                         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,str(v)))
+                        if k=="campaign_start":sync_calendar_starts(db)
                 return self.json({"ok":True})
             if path in ("/api/admin/schedule-edit","/api/admin/schedule-cancel"):
                 db.execute("BEGIN IMMEDIATE")
