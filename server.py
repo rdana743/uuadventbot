@@ -34,7 +34,7 @@ APP_ENV = os.environ.get("APP_ENV", "development")
 DEMO_MODE = os.environ.get("DEMO_MODE", "0" if APP_ENV == "production" else "1") == "1"
 MOSCOW = ZoneInfo("Europe/Moscow")
 WEBHOOK_SECRET = os.environ.get("ADVENT_WEBHOOK_SECRET", "")
-APP_URL = "https://huma.marketing/advent/"
+APP_URL = os.environ.get("ADVENT_MINIAPP_URL", "https://huma.marketing/advent/").rstrip("/") + "/"
 DB_LOCK = threading.RLock()
 
 if APP_ENV == "production" and ADMIN_KEY == "local-advent-admin":
