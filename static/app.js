@@ -242,7 +242,6 @@ function drawSheet(g){
     const status={sent:'Файл отправлен в чат с ботом.',queued:'Файл в очереди на отправку в чат.',inflight:'Бот отправляет файл в чат.',failed:'Не удалось отправить файл в чат.'};
     if(status[g.document_status])$('#claim-note').textContent+=' '+status[g.document_status];
   }
-  $('#request-document').hidden=!g.claimed||!['available','failed'].includes(g.document_status);
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
   typesetLabels('#modal-category,#modal-topic,#response-label,#claim-note,#gift-action');
@@ -257,13 +256,6 @@ $('#task-answer').oninput=e=>drafts.set(selectedDay,e.target.value);
 $('.close').onclick=()=>sheet.close();
 sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
 sheet.onclose=()=>{selectedDay=null;syncBack()};
-$('#request-document').onclick=async event=>{
-  const button=event.currentTarget;
-  button.disabled=true;
-  try{await api('tasks/submit',{day:selectedDay,request_document:true});await refresh()}
-  catch(error){$('#claim-note').textContent=error.message}
-  finally{button.disabled=false}
-};
 $('#gift-action').onclick=async()=>{
   const g=getGift(selectedDay);if(!g||submitting)return;
   if(g.claimed){if(g.action_url){api('event',{event:'cta_click',day:g.day}).catch(()=>{});if(tg?.openLink)tg.openLink(g.action_url);else window.open(g.action_url,'_blank','noopener')}return}
