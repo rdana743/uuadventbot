@@ -28,6 +28,7 @@ def init(db):
       CREATE TABLE IF NOT EXISTS funnel_people(uid INTEGER PRIMARY KEY REFERENCES users(id), stage TEXT NOT NULL,
         agreed TEXT, policy TEXT, phone TEXT, email TEXT, direction TEXT, track TEXT, age_group TEXT, changed INTEGER NOT NULL,
         crm_status TEXT, paused INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS calendar_menu_sync(uid INTEGER PRIMARY KEY, target TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS funnel_hosts(day INTEGER PRIMARY KEY REFERENCES gifts(day),name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS funnel_notices(uid INTEGER, kind TEXT, due INTEGER, expires INTEGER, body TEXT,
         status TEXT DEFAULT 'queued', PRIMARY KEY(uid,kind));
@@ -84,9 +85,13 @@ def calendar_prefix(track):
     return "" if track == "adult" else "teen_"
 
 
+def has_phone(db,uid):
+    return bool(db.execute("SELECT 1 FROM funnel_people WHERE uid=? AND coalesce(phone,'')!=''",(uid,)).fetchone())
+
+
 def reply(db,user,msg,start,app_url):
     c=config(db)
-    if not c["enabled"]: return None
+    if not c["enabled"] and has_phone(db,user["id"]): return None
     uid=user["id"]
     row=db.execute("SELECT * FROM funnel_people WHERE uid=?",(uid,)).fetchone()
     if not row and not start:return None
@@ -95,6 +100,8 @@ def reply(db,user,msg,start,app_url):
         db.execute("INSERT INTO funnel_people(uid,stage,changed) VALUES(?,'consent',?)",(uid,now))
     row=dict(db.execute("SELECT * FROM funnel_people WHERE uid=?",(uid,)).fetchone())
     stage=row["stage"]
+    if not row["phone"] and stage not in ("consent","contact"):
+        stage="contact" if row["agreed"] else "consent"
     text=msg.get("text","").strip()
     if text==STOP:
         db.execute("UPDATE funnel_people SET paused=1 WHERE uid=?",(uid,))
@@ -137,6 +144,8 @@ def reply(db,user,msg,start,app_url):
     elif stage=="contact":
         body=c["contact"]
         buttons=[{"text":"Поделиться контактом","request_contact":True}]
+    elif stage=="direction" and not c["enabled"]:
+        return {"text":"Номер сохранён. Открывай календарь.","reply_markup":{"inline_keyboard":[[{"text":"Адвент","web_app":{"url":app_url}}]]}}
     elif stage=="direction":body=c["direction"];buttons=c["directions"]
     elif stage=="track":body=c["track"];buttons=[t["label"] for t in c["tracks"]]
     else:

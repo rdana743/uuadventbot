@@ -402,6 +402,45 @@ def process_mailings():
             db.execute("UPDATE mailing_jobs SET status=? WHERE campaign_id=? AND chat_id=?",(outcome,cid,chat))
         time.sleep(delay)
 
+def set_calendar_menu(chat=None):
+    payload={"menu_button":{"type":"commands"}}
+    if chat is not None:
+        payload={"chat_id":chat,"menu_button":{"type":"web_app","text":"Адвент","web_app":{"url":APP_URL}}}
+    relay=os.environ.get("TELEGRAM_SEND_RELAY")
+    endpoint=urllib.parse.urljoin(relay,"setChatMenuButton") if relay else f"https://api.telegram.org/bot{BOT_TOKEN}/setChatMenuButton"
+    headers={"Content-Type":"application/json"}
+    if relay: headers["Authorization"]="Bearer "+os.environ.get("TELEGRAM_RELAY_SECRET","")
+    request=urllib.request.Request(endpoint,data=json.dumps(payload).encode(),headers=headers)
+    with urllib.request.urlopen(request,timeout=10) as response:
+        if not json.load(response).get("ok"): raise ValueError("Telegram menu update failed")
+
+
+def sync_calendar_menus():
+    default_set=False
+    while True:
+        try:
+            if not default_set:
+                set_calendar_menu()
+                default_set=True
+            with connect() as db:
+                row=db.execute("""SELECT u.id,u.telegram_id FROM funnel_people p JOIN users u ON u.id=p.uid
+                    LEFT JOIN calendar_menu_sync m ON m.uid=p.uid WHERE coalesce(p.phone,'')!=''
+                    AND coalesce(m.target,'')!=? ORDER BY p.changed DESC LIMIT 1""",(APP_URL,)).fetchone()
+            if not row:
+                time.sleep(2)
+                continue
+            try:
+                set_calendar_menu(row["telegram_id"])
+            except urllib.error.HTTPError as error:
+                if error.code not in (400,403): raise
+                # A blocked or unavailable chat can be retried on its next /start.
+            with connect() as db:
+                db.execute("INSERT OR REPLACE INTO calendar_menu_sync VALUES(?,?)",(row["id"],APP_URL))
+            time.sleep(.2)
+        except (OSError,ValueError,sqlite3.Error):
+            time.sleep(30)
+
+
 def process_funnel_notices():
     while True:
         try:
@@ -570,6 +609,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/me":
                 user=self.user(db)
                 if not user: return self.json({"error":"Telegram auth required"},401)
+                if BOT_TOKEN and not onboarding.has_phone(db,user["id"]):
+                    return self.json({"code":"phone_required","error":"Отправь /start в чате с ботом и поделись своим контактом."},403)
                 track(db,user["id"],prefix+"calendar_view")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
@@ -632,14 +673,17 @@ class Handler(BaseHTTPRequestHandler):
                         return self.json({"method":"sendMessage","chat_id":chat["id"],"text":content["message_text"],
                                           "parse_mode":"HTML","link_preview_options":content["link_preview_options"]})
                     user,_=create_or_touch_user(db,msg["from"],words[1] if len(words)>1 else "")
+                    db.execute("DELETE FROM calendar_menu_sync WHERE uid=?",(user["id"],))
                 else:
                     user=db.execute("SELECT * FROM users WHERE telegram_id=?",(str(msg["from"]["id"]),)).fetchone()
                 if user:
                     response=onboarding.reply(db,user,msg,start,APP_URL)
                     if response and start:
                         profile=onboarding.profile(db,user["id"])
-                        if profile: response=returning_participant(db,user,onboarding.calendar_prefix(profile["track"]))
+                        if profile and onboarding.has_phone(db,user["id"]): response=returning_participant(db,user,onboarding.calendar_prefix(profile["track"]))
                     if response:return self.json({"method":"sendMessage","chat_id":chat["id"],**response})
+                if not user or not onboarding.has_phone(db,user["id"]):
+                    return self.json({"method":"sendMessage","chat_id":chat["id"],"text":"Отправь /start и поделись своим контактом, чтобы открыть адвент."})
                 if start:
                     steps, pos = read_flow(db), 0
                 else:
@@ -700,6 +744,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/tasks/submit":
                 user=self.user(db)
                 if not user: return self.json({"error":"Открой календарь в Telegram"},401)
+                if BOT_TOKEN and not onboarding.has_phone(db,user["id"]):
+                    return self.json({"code":"phone_required","error":"Отправь /start в чате с ботом и поделись своим контактом."},403)
                 day=data.get("day")
                 if type(day) is not int or not 1<=day<=day_state(db,user,prefix):
                     return self.json({"error":"Окошко закрыто"},403)
@@ -737,6 +783,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/event":
                 user=self.user(db)
                 if not user:return self.json({"error":"Telegram auth required"},401)
+                if BOT_TOKEN and not onboarding.has_phone(db,user["id"]):
+                    return self.json({"code":"phone_required","error":"Отправь /start в чате с ботом и поделись своим контактом."},403)
                 event=data.get("event",""); day=data.get("day")
                 if event not in ("calendar_view","gift_open","gift_claim","cta_click","task_complete","share_click"):return self.json({"error":"Invalid event"},400)
                 if event in ("gift_open","gift_claim","cta_click") and (type(day) is not int or day<1 or not db.execute(f"SELECT 1 FROM {prefix}gifts WHERE day=? AND active=1",(day,)).fetchone()):
@@ -923,6 +971,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     init_db(); print(f"Advent mini app on http://localhost:{PORT} | admin key: {ADMIN_KEY if ADMIN_KEY=='local-advent-admin' else '[configured]'}")
-    if BOT_TOKEN: threading.Thread(target=process_funnel_notices,daemon=True).start()
+    if BOT_TOKEN:
+        threading.Thread(target=sync_calendar_menus,daemon=True).start()
+        threading.Thread(target=process_funnel_notices,daemon=True).start()
     threading.Thread(target=process_mailings,daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1",PORT),Handler).serve_forever()

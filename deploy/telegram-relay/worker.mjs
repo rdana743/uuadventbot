@@ -1,7 +1,7 @@
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === '/send' || path === '/identity' || path === '/prepare' || path === '/sendDocument' || path === '/sendMediaGroup') {
+    if (path === '/send' || path === '/identity' || path === '/prepare' || path === '/setChatMenuButton' || path === '/sendDocument' || path === '/sendMediaGroup') {
       if (request.method !== 'POST') return new Response(null, {status:405});
       if (!env.SEND_SECRET || !env.BOT_TOKEN) return new Response(null, {status:503});
       if (request.headers.get('Authorization') !== 'Bearer ' + env.SEND_SECRET)

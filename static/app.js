@@ -48,7 +48,7 @@ async function api(path,body){
   const url=new URL('api/'+path,document.baseURI);if(teenCalendar)url.searchParams.set('branch','uteens');
   const res=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json();
-  if(!res.ok)throw Error(data.error||'Не удалось загрузить календарь');
+  if(!res.ok)throw Object.assign(Error(data.error||'Не удалось загрузить календарь'),{code:data.code});
   return data;
 }
 function dateFor(day){
@@ -270,14 +270,27 @@ async function refresh(){
   const seq=++refreshId;
   try{
     const data=await api('me');if(seq!==refreshId)return;
-    state=data;render();
+    state=data;$('#calendar-switch').hidden=false;render();
     if(entryDay!==null){
       const gift=getGift(entryDay);entryDay=null;
       if(gift?.claimed)navigate('collection');
       else if(gift?.unlocked)openGift(gift.day);
     }
     if(sheet.open){const g=getGift(selectedDay);if(g?.unlocked)drawSheet(g);else sheet.close()}
-  }catch{
+  }catch(error){
+    if(seq!==refreshId)return;
+    if(error.code==='phone_required'){
+      state=null;
+      if(sheet.open)sheet.close();
+      navigate('today');
+      $('#hero-title').textContent='Поделись контактом';
+      $('#hero-info').textContent=error.message;
+      $('#hero-action').disabled=false;
+      $('#hero-action').textContent='Вернуться в бот';
+      $('#hero-action').onclick=()=>tg?.initData?tg.close():location.assign('https://t.me/uuadvent_bot');
+      for(const selector of ['nav','.progress','#peek','#next-block','#calendar-switch'])$(selector).hidden=true;
+      return;
+    }
     if(state){$('#toast').textContent='Не удалось обновить календарь';setTimeout(()=>$('#toast').textContent='',3000);return}
     const inTelegram=!!tg?.initData;
     $('#hero-info').textContent=inTelegram?'Не удалось загрузить твой календарь. Попробуй ещё раз.':'Открой календарь в боте, чтобы выполнять задания и сохранять подарки.';
