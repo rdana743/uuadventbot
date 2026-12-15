@@ -163,6 +163,18 @@ def profile(db,uid):
     return dict(r) if r else None
 
 
+def queue_gift_messages(db,uid,day,prefix,gift,template,now):
+    if "{подарок}" not in template: template+="\n{подарок}"
+    body=template.replace("{подарок}",gift["reward"])
+    if gift["action_url"]: body+="\n\n"+gift["action_url"]
+    if len(body)>4096:
+        body=f"Твой подарок за окошко №{day} уже в разделе «Мои подарки» мини-приложения."
+    notice(db,uid,f"gift:{prefix}{day}",now,body,now+86400)
+    attachment=db.execute("SELECT document FROM window_documents WHERE branch=? AND day=?",(prefix,day)).fetchone()
+    if attachment:
+        notice(db,uid,f"gift:{prefix}{day}:file",now,attachment[0],now+86400)
+
+
 def reward(db,uid,day,prefix=""):
     c=config(db)
     person=db.execute("SELECT stage,paused FROM funnel_people WHERE uid=?",(uid,)).fetchone()
@@ -171,16 +183,7 @@ def reward(db,uid,day,prefix=""):
     now=int(time.time())
     gift=db.execute(f"SELECT gift_dm,reward,action_url FROM {prefix}gifts WHERE day=?",(day,)).fetchone()
     if gift["gift_dm"]=="on" or (gift["gift_dm"]=="scenario" and qualified):
-        template=c["bonus"]
-        if "{подарок}" not in template: template+="\n{подарок}"
-        body=template.replace("{подарок}",gift["reward"])
-        if gift["action_url"]: body+="\n\n"+gift["action_url"]
-        if len(body)>4096:
-            body=f"Твой подарок за окошко №{day} уже в разделе «Мои подарки» мини-приложения."
-        notice(db,uid,f"gift:{prefix}{day}",now,body,now+86400)
-        attachment=db.execute("SELECT document FROM window_documents WHERE branch=? AND day=?",(prefix,day)).fetchone()
-        if attachment:
-            notice(db,uid,f"gift:{prefix}{day}:file",now,attachment[0],now+86400)
+        queue_gift_messages(db,uid,day,prefix,gift,c["bonus"],now)
     if prefix or not qualified:return
     settings=dict(db.execute("SELECT key,value FROM settings"))
     start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))

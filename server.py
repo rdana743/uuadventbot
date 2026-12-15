@@ -762,13 +762,12 @@ class Handler(BaseHTTPRequestHandler):
                             return self.json({"error":"Отправь /start боту, чтобы возобновить доставку."},409)
                         if gift["gift_dm"]=="off" or (gift["gift_dm"]=="scenario" and not (onboarding.config(db)["enabled"] and person and person["stage"]=="ready")):
                             return self.json({"error":"Для этого окошка доставка в чат недоступна."},409)
-                        kind=f"gift:{prefix}{day}:file"
                         now=int(time.time())
-                        db.execute("""INSERT INTO funnel_notices(uid,kind,due,expires,body)
-                            SELECT ?,?,?,?,document FROM window_documents WHERE branch=? AND day=?
-                            ON CONFLICT(uid,kind) DO UPDATE SET status='queued',due=excluded.due,expires=excluded.expires
-                            WHERE status='failed' OR (status='queued' AND expires<=excluded.due)""",
-                            (uid,kind,now,now+86400,prefix,day))
+                        onboarding.queue_gift_messages(db,uid,day,prefix,gift,onboarding.config(db)["bonus"],now)
+                        kind=f"gift:{prefix}{day}"
+                        db.execute("""UPDATE funnel_notices SET status='queued',due=?,expires=?
+                            WHERE uid=? AND kind IN (?,?) AND (status='failed' OR (status='queued' AND expires<=?))""",
+                            (now,now+86400,uid,kind,kind+":file",now))
                     return self.json({"status":"approved"})
                 if data.get("request_document") is True:
                     return self.json({"error":"Сначала получи подарок."},409)
