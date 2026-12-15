@@ -138,13 +138,21 @@ function teenDoor(g){
   button.append(poster,copy);button.onclick=()=>openGift(g.day);
   return button;
 }
+function homeAnnouncement(gift){
+  if(gift.submission_status==='pending')return 'Твоя работа на проверке.';
+  const source=gift.teaser?.trim()||gift.category?.trim()||'';
+  const firstLine=source.split(/\r?\n/,1)[0].replace(/\*\*(.*?)\*\*/g,'$1').replace(/\\$/,'').trim();
+  if(firstLine.length<=100)return firstLine;
+  const excerpt=firstLine.slice(0,100).replace(/\s+\S*$/,'').trimEnd();
+  return excerpt.length && excerpt.length<100 ? excerpt+'…' : 'Открой окошко, чтобы узнать подробности.';
+}
 function renderTeenToday(gifts,earned,next){
   const cover=featured||next||earned[earned.length-1];
   $('#hero-art').hidden=false;
   $('#hero-art').src=cover?.image_url||'art/winter/tree.webp';
   $('#hero-label').textContent=featured?'День '+number(featured.day)+(featured.school?' · '+featured.school:''):'Адвент Uteens';
   $('#hero-title').textContent=featured?.title||(next?'До следующего окошка':earned.length?'Подарки собраны':'Скоро открытие');
-  $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||''):
+  $('#hero-info').textContent=featured?homeAnnouncement(featured):
     next?'Следующее окошко откроется '+dateFor(next.day)+'.':earned.length?'Всё, что ты получил, хранится в коллекции.':'ВО, МКТ и Uteens готовят первые задания.';
   $('#hero-action').hidden=!gifts.length;
   $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Открыть подарок':'Посмотреть задание'):earned.length?'Мои подарки':'Календарь';
@@ -158,7 +166,7 @@ function render(){
   $('#hero-art').src=featured?.image_url||'art/winter/tree.webp';
   $('#hero-label').textContent=featured?'ОКОШКО '+number(featured.day)+' / '+number(state.settings.campaign_days):'ТВОЙ АДВЕНТ';
   $('#hero-title').textContent=featured?.title||(next?'На сегодня всё':earned.length?'Твои открытия':teenCalendar?'Творческий адвент':'Адвент');
-  $('#hero-info').textContent=featured?(featured.submission_status==='pending'?'Твоя работа на проверке.':featured.teaser||featured.category):next?'Следующее окошко откроется '+dateFor(next.day)+'.':state.settings.welcome_text;
+  $('#hero-info').textContent=featured?homeAnnouncement(featured):next?'Следующее окошко откроется '+dateFor(next.day)+'.':state.settings.welcome_text;
   $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Получить подарок':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
   $('#hero-action').disabled=false;
   $('#hero-action').onclick=()=>featured?openGift(featured.day):navigate(earned.length?'collection':'calendar');
