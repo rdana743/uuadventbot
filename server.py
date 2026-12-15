@@ -307,6 +307,7 @@ def public_gift(gift, available, claimed, status):
         item["formatting"]=formatting
         item["submission_status"]=None if gift["task_mode"]=="direct" else status
         if claimed:
+            item["document_status"]=gift["document_status"]
             item.update({key:gift[key] for key in ("reward","action_url","action_label")})
     return item
 
@@ -421,7 +422,15 @@ def process_funnel_notices():
             status="sent"
             retry_at=now
             try:
-                mailing_content.send(row["telegram_id"],row["body"],"[]",[],os.environ.get("TELEGRAM_SEND_RELAY"),os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN)
+                files=[]
+                message=row["body"]
+                if row["kind"].startswith("gift:") and row["kind"].endswith(":file"):
+                    with connect() as db:
+                        document=db.execute("SELECT name,content FROM gift_documents WHERE id=?",(message,)).fetchone()
+                    if document is None: raise ValueError("Missing gift document")
+                    files=[dict(document,telegram_file="")]
+                    message=""
+                mailing_content.send(row["telegram_id"],message,"[]",files,os.environ.get("TELEGRAM_SEND_RELAY"),os.environ.get("TELEGRAM_RELAY_SECRET",""),BOT_TOKEN)
             except urllib.error.HTTPError as error:
                 status="failed"
                 if error.code==429:
@@ -564,7 +573,7 @@ class Handler(BaseHTTPRequestHandler):
                 track(db,user["id"],prefix+"calendar_view")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
-                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT g.*, h.name AS school FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day WHERE g.active=1 AND g.day<=? ORDER BY g.day",(int(cfg["campaign_days"]),)).fetchall()
+                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT g.*, h.name AS school,n.status AS document_status FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day",(user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
                 claims={x["day"] for x in db.execute(f"SELECT day FROM {prefix}claims WHERE user_id=?",(user["id"],))}
                 statuses=dict(db.execute(f"SELECT day,status FROM {prefix}submissions WHERE user_id=?",(user["id"],)))
                 return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
@@ -594,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
-                return self.json({"icons":window_icons(db),"gifts":[dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day ORDER BY g.day")],"settings":settings(db)})
+                return self.json({"icons":window_icons(db),"gifts":[dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host,d.name AS document_name FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN window_documents w ON w.branch=? AND w.day=g.day LEFT JOIN gift_documents d ON d.id=w.document ORDER BY g.day",(prefix,))],"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
         path=self.route_path()
@@ -752,6 +761,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"error":"Ссылка подарка должна начинаться с https://"},400)
                 if "gift_dm" in gift and gift["gift_dm"] not in ("on","off","scenario"):
                     return self.json({"error":"Выберите режим доставки подарка"},400)
+                document=gift.get("document")
+                if document is not None:
+                    try:
+                        _,attachments=mailing_content.validate("",[],[document])
+                        name,content=attachments[0]
+                    except ValueError as error:
+                        return self.json({"error":str(error)},400)
                 image=gift.get("image")
                 if image is not None and image!="":
                     try:
@@ -784,6 +800,13 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute(f"UPDATE {prefix}gifts SET task_mode=?,formatting=? WHERE day=?",(mode,json.dumps(formatting),day))
                 if "gift_dm" in gift:
                     db.execute(f"UPDATE {prefix}gifts SET gift_dm=? WHERE day=?",(gift["gift_dm"],day))
+                if "document" in gift:
+                    if document is None:
+                        db.execute("DELETE FROM window_documents WHERE branch=? AND day=?",(prefix,day))
+                    else:
+                        digest=hashlib.sha256(name.encode()+b"\0"+content).hexdigest()
+                        db.execute("INSERT OR IGNORE INTO gift_documents VALUES(?,?,?)",(digest,name,content))
+                        db.execute("INSERT OR REPLACE INTO window_documents VALUES(?,?,?)",(prefix,day,digest))
                 if "host" in gift:
                     db.execute(f"INSERT OR REPLACE INTO {prefix}funnel_hosts VALUES(?,?)",(day,str(gift["host"]).strip()[:100]))
                 if "icon_url" in gift:

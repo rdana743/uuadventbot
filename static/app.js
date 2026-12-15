@@ -238,6 +238,10 @@ function drawSheet(g){
   const reward=g.reward?.trim();
   $('#reward-wrap').hidden=!g.claimed||!reward||(reward===title&&!g.formatting?.reward?.length);
   $('#claim-note').textContent=g.claimed?'Сохранено в разделе «Подарки».':pending?'Работа на проверке. После одобрения подарок появится здесь.':g.submission_status==='retry'?'Работу вернули на доработку. Пришли новую ссылку.':'';
+  if(g.claimed && g.document_status){
+    const status={sent:'Файл отправлен в чат с ботом.',queued:'Файл в очереди на отправку в чат.',inflight:'Бот отправляет файл в чат.',failed:'Не удалось отправить файл в чат.'};
+    if(status[g.document_status])$('#claim-note').textContent+=' '+status[g.document_status];
+  }
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
   typesetLabels('#modal-category,#modal-topic,#response-label,#claim-note,#gift-action');

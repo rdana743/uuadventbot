@@ -68,7 +68,30 @@ $('#add-teen-day').onclick=async()=>{try{const {day}=await api('/api/admin/teen-
 async function loadGifts(giftDay){const version=++giftLoad;
   giftForm.hidden=true;$('#gift-list').replaceChildren();
   try{let d=await api('/api/admin/gifts'+giftScope);if(version!==giftLoad)return;gifts=d.gifts;buildIconLibrary(d.icons||[]);giftForm.hidden=false;$('#gift-list').innerHTML=gifts.map(g=>`<button class="gift-pick ${g.active?'':'inactive'}" data-day="${g.day}"><b>${String(g.day).padStart(2,'0')}</b><span>${escape(g.title||'Черновик')}</span><small>${g.active?'АКТИВНО':'СКРЫТО'}</small></button>`).join('');$$('.gift-pick').forEach(b=>b.onclick=()=>editGift(+b.dataset.day));if(gifts.length)editGift(giftDay||Number($('#gift-form [name=day]').value)||gifts[0].day)}catch(e){toast(e.message)}}
-function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);selectIcon(g.icon_url||'');resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
+let removeDocument=false;
+function showDocument(name){
+  $('#gift-document-name').textContent=name||'Файл не прикреплён';
+  $('#remove-document').hidden=!name;
+}
+$('#gift-document').onchange=event=>{
+  const file=event.target.files[0];
+  if(!file)return;
+  if(!file.size||file.size>6*1024*1024){
+    event.target.value='';
+    showDocument(removeDocument?'':event.target.dataset.saved);
+    toast('Выберите непустой файл до 6 МБ');
+    return;
+  }
+  removeDocument=false;
+  showDocument(file.name);
+  giftForm.elements.gift_dm.value='on';
+};
+$('#remove-document').onclick=()=>{
+  $('#gift-document').value='';
+  removeDocument=true;
+  showDocument('');
+};
+function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';removeDocument=false;$('#gift-document').value='';$('#gift-document').dataset.saved=g.document_name||'';showDocument(g.document_name);f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);selectIcon(g.icon_url||'');resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 const giftForm=$('#gift-form');
 const fileInput=$('#gift-file');
 let imageChange, coverRevision=0;
@@ -173,7 +196,11 @@ giftForm.onsubmit=async event=>{
   const save=giftForm.querySelector('.primary-button');
   save.disabled=true;
   try{
-    const scope=giftForm.dataset.scope;if(scope!==giftScope||giftForm.hidden)return;await api('/api/admin/gifts'+scope,'POST',{gift:g});if(scope!==giftScope)return;
+    const scope=giftForm.dataset.scope;if(scope!==giftScope||giftForm.hidden)return;
+    const file=$('#gift-document').files[0];
+    if(file)g.document=await readMailFile(file);
+    else if(removeDocument)g.document=null;
+    await api('/api/admin/gifts'+scope,'POST',{gift:g});if(scope!==giftScope)return;
     await loadGifts(Number(giftForm.elements.day.value));
     $('#gift-feedback').textContent='Изменения сохранены';
     toast('Окошко сохранено');

@@ -31,6 +31,9 @@ def init(db):
       CREATE TABLE IF NOT EXISTS funnel_hosts(day INTEGER PRIMARY KEY REFERENCES gifts(day),name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS funnel_notices(uid INTEGER, kind TEXT, due INTEGER, expires INTEGER, body TEXT,
         status TEXT DEFAULT 'queued', PRIMARY KEY(uid,kind));
+      CREATE TABLE IF NOT EXISTS gift_documents(id TEXT PRIMARY KEY, name TEXT NOT NULL, content BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS window_documents(branch TEXT, day INTEGER, document TEXT NOT NULL REFERENCES gift_documents(id),
+        PRIMARY KEY(branch,day));
       CREATE INDEX IF NOT EXISTS funnel_due ON funnel_notices(status,due);
     """)
     if "first_track_at" not in {r[1] for r in db.execute("PRAGMA table_info(funnel_people)")}:
@@ -166,6 +169,9 @@ def reward(db,uid,day,prefix=""):
         if len(body)>4096:
             body=f"Твой подарок за окошко №{day} уже в разделе «Мои подарки» мини-приложения."
         notice(db,uid,f"gift:{prefix}{day}",now,body,now+86400)
+        attachment=db.execute("SELECT document FROM window_documents WHERE branch=? AND day=?",(prefix,day)).fetchone()
+        if attachment:
+            notice(db,uid,f"gift:{prefix}{day}:file",now,attachment[0],now+86400)
     if prefix or not qualified:return
     settings=dict(db.execute("SELECT key,value FROM settings"))
     start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))
