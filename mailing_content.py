@@ -123,7 +123,10 @@ def send(chat,text,entities,files,relay,secret,token,campaign_link=None):
         if text: media[0].update(caption=text,caption_entities=json.loads(entities))
         if len(media)==1:
             method="sendDocument"
-            fields["document"]=media[0]["media"]
+            if blobs:
+                blobs["document"]=blobs.pop("file0")
+            else:
+                fields["document"]=media[0]["media"]
             if text: fields.update(caption=text,caption_entities=entities)
         else:
             method="sendMediaGroup"

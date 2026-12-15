@@ -307,7 +307,7 @@ def public_gift(gift, available, claimed, status):
         item["formatting"]=formatting
         item["submission_status"]=None if gift["task_mode"]=="direct" else status
         if claimed:
-            item["document_status"]=gift["document_status"]
+            item["document_status"]=gift["document_status"] or ("available" if gift["has_document"] and gift["gift_dm"]!="off" else None)
             item.update({key:gift[key] for key in ("reward","action_url","action_label")})
     return item
 
@@ -614,7 +614,10 @@ class Handler(BaseHTTPRequestHandler):
                 track(db,user["id"],prefix+"calendar_view")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
-                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT g.*, h.name AS school,n.status AS document_status FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day",(user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
+                qualified=bool(onboarding.config(db)["enabled"] and onboarding.profile(db,user["id"]))
+                available=day_state(db,user,prefix); gifts=db.execute(f"""SELECT g.*, h.name AS school,CASE WHEN n.status='queued' AND n.expires<=CAST(strftime('%s','now') AS INTEGER) THEN 'failed' ELSE n.status END AS document_status,
+                    (EXISTS(SELECT 1 FROM window_documents w WHERE w.day=g.day AND w.branch=?) AND
+                    (g.gift_dm='on' OR (g.gift_dm='scenario' AND ?))) AS has_document FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day""",(prefix,qualified,user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
                 claims={x["day"] for x in db.execute(f"SELECT day FROM {prefix}claims WHERE user_id=?",(user["id"],))}
                 statuses=dict(db.execute(f"SELECT day,status FROM {prefix}submissions WHERE user_id=?",(user["id"],)))
                 return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
@@ -753,7 +756,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not gift: return self.json({"error":"Окошко скрыто"},404)
                 uid=user["id"]
                 if db.execute(f"SELECT 1 FROM {prefix}claims WHERE user_id=? AND day=?",(uid,day)).fetchone():
+                    if data.get("request_document") is True:
+                        person=db.execute("SELECT paused,stage FROM funnel_people WHERE uid=?",(uid,)).fetchone()
+                        if person and person["paused"]:
+                            return self.json({"error":"Отправь /start боту, чтобы возобновить доставку."},409)
+                        if gift["gift_dm"]=="off" or (gift["gift_dm"]=="scenario" and not (onboarding.config(db)["enabled"] and person and person["stage"]=="ready")):
+                            return self.json({"error":"Для этого окошка доставка в чат недоступна."},409)
+                        kind=f"gift:{prefix}{day}:file"
+                        now=int(time.time())
+                        db.execute("""INSERT INTO funnel_notices(uid,kind,due,expires,body)
+                            SELECT ?,?,?,?,document FROM window_documents WHERE branch=? AND day=?
+                            ON CONFLICT(uid,kind) DO UPDATE SET status='queued',due=excluded.due,expires=excluded.expires
+                            WHERE status='failed' OR (status='queued' AND expires<=excluded.due)""",
+                            (uid,kind,now,now+86400,prefix,day))
                     return self.json({"status":"approved"})
+                if data.get("request_document") is True:
+                    return self.json({"error":"Сначала получи подарок."},409)
                 if gift["task_mode"]=="direct":
                     db.execute(f"UPDATE {prefix}submissions SET status='approved' WHERE user_id=? AND day=? AND status='pending'",(uid,day))
                     grant_reward(db,uid,day,completed_task=False,prefix=prefix)
