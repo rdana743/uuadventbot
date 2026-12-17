@@ -1,6 +1,35 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let key=sessionStorage.getItem('panel-session')||'',summary=null,gifts=[],cfg={};
 const toast=m=>{let e=$('#admin-toast');e.textContent=m;e.classList.add('show');clearTimeout(window.at);window.at=setTimeout(()=>e.classList.remove('show'),2800)};
-const api=async(path,method='GET',data)=>{let r=await fetch(new URL(path.replace(/^\//,''),document.baseURI),{method,headers:{'Content-Type':'application/json','Authorization':key?'Bearer '+key:''},...(data?{body:JSON.stringify(data)}:{})});let d=await r.json();if(r.status===401 && key && path!=='/api/admin/login'){key='';sessionStorage.removeItem('panel-session');location.reload()}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d};
+async function api(path, method='GET', data) {
+  const url = new URL(path.replace(/^\//,''), document.baseURI);
+  const options = {
+    method,
+    headers: {'Content-Type':'application/json', Authorization:key ? 'Bearer '+key : ''},
+    ...(data ? {body:JSON.stringify(data)} : {})
+  };
+  const attempts = method === 'GET' ? 2 : 1;
+  for (let attempt=1; attempt<=attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = method === 'GET' && setTimeout(()=>controller.abort(), attempt===1 ? 8000 : 20000);
+    try {
+      const response = await fetch(url, {...options, signal:controller.signal});
+      if (response.status===401 && key && path!=='/api/admin/login') {
+        key='';
+        sessionStorage.removeItem('panel-session');
+        location.reload();
+      }
+      if (attempt<attempts && [502,503,504].includes(response.status)) continue;
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error||'Ошибка запроса');
+      return result;
+    } catch (error) {
+      if (error.name!=='AbortError' && !(error instanceof TypeError)) throw error;
+      if (attempt===attempts) throw Error(method==='GET' ? 'Не удалось загрузить данные. Проверьте соединение.' : 'Связь прервалась. Проверьте результат перед повтором.');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
 function showPanel(account){
   $('#signed-as').textContent=account.name+' · '+(account.owner?'Владелец':'Сотрудник');
   $('#access-nav').hidden=!account.owner;
@@ -23,9 +52,9 @@ $('#logout').onclick=async()=>{
   try{await api('/api/admin/logout','POST',{});sessionStorage.removeItem('panel-session');location.reload()}
   catch(err){toast(err.message)}
 };
-function setTab(tab, giftDay){api('/api/admin/navigation','POST',{section:tab}).catch(e=>toast(e.message));$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+(tab==='teens'?'gifts':tab)).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='access')loadAccess();if(tab==='overview')loadAll();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings'){loadSources();loadAll()}if(tab==='audience')loadUsers();if(tab==='gifts'||tab==='teens'){giftScope=tab==='teens'?'?branch=uteens':'';coverRevision++;$('#add-teen-day').hidden=!giftScope;$('#tab-gifts h2').textContent=giftScope?'Окошки Uteens':'Окошки и подарки';loadGifts(giftDay||1)}}
+function setTab(tab, giftDay){api('/api/admin/navigation','POST',{section:tab}).catch(e=>toast(e.message));$$('.admin-nav button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.crm-sidebar button').forEach(x=>x.classList.toggle('selected',x.dataset.tab===tab));$$('.tab-panel').forEach(x=>x.classList.add('hidden'));$('#tab-'+(tab==='teens'?'gifts':tab)).classList.remove('hidden');document.querySelectorAll('.admin-nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));window.scrollTo(0,0);if(tab==='access')loadAccess();if(tab==='overview')loadAll();if(tab==='settings')loadSettings();if(tab==='analytics')loadAnalytics();if(tab==='reviews')loadReviews();if(tab==='mailings'){loadSources();loadAll()}if(tab==='audience')loadUsers();if(tab==='gifts'||tab==='teens'){giftScope=tab==='teens'?'?branch=uteens':'';coverRevision++;$('#add-teen-day').hidden=!giftScope;$('#tab-gifts h2').textContent=giftScope?'Окошки Uteens':'Окошки и подарки';loadGifts(giftDay||1)}}
 $$('.admin-nav button,.crm-sidebar button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('#new-mailing').onclick=()=>setTab('mailings');
-async function loadAll(){try{summary=await api('/api/admin/summary?view=dashboard');renderSummary();cfg=(await api('/api/admin/gifts')).settings;fillSettings();renderHistory();}catch(e){toast(e.message)}}
+async function loadAll(){try{summary=await api('/api/admin/summary?view=dashboard');renderSummary();renderHistory();}catch(e){toast(e.message)}}
 function renderSummary(){
   renderOverview(summary.overview);
   $('#bot-status').textContent=summary.telegram_configured?'Telegram Bot API подключён':'Токен не настроен: рассылки сохранятся как черновики';
@@ -210,6 +239,24 @@ giftForm.onsubmit=async event=>{
 async function loadUsers(){try{let d=await api('/api/admin/users');window.userRows=d.users;renderUsers()}catch(e){toast(e.message)}}
 function renderUsers(){let q=$('#quick-search').value.trim().toLowerCase(),rows=(window.userRows||[]).filter(u=>[u.first_name,u.username,u.telegram_id,u.phone,u.source,u.campaign].join(' ').toLowerCase().includes(q));$('#users-table').innerHTML=rows.length?rows.map(u=>`<tr><td>${escape(u.first_name||'Пользователь')}<small>${u.username?'@'+escape(u.username):'#'+u.telegram_id}</small></td><td>${escape(u.phone||"—")}</td><td>${u.agreed?new Date(u.agreed).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):"—"}</td><td>${u.started_on}</td><td>${escape((u.last_seen||'').replace('T',' ').slice(0,16))}</td><td>${escape(u.source||'—')}</td><td>${escape(u.campaign||'—')}</td></tr>`).join(''):'<tr><td colspan="7">Пользователи не найдены</td></tr>'}
 $('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classList.contains('hidden'))renderUsers()});
+let loadingSettings = false;
+async function loadSettings() {
+  if (loadingSettings) return;
+  loadingSettings = true;
+  const form = $('#settings-form');
+  form.inert = true;
+  form.setAttribute('aria-busy','true');
+  try {
+    cfg = (await api('/api/admin/gifts')).settings;
+    fillSettings();
+    form.inert = false;
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    form.removeAttribute('aria-busy');
+    loadingSettings = false;
+  }
+}
 function fillSettings(){let f=$('#settings-form');for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])f.elements[n].value=cfg[n]||''}
 $('#settings-form').onsubmit=async e=>{e.preventDefault();let f=e.currentTarget,o={};for(let n of ['campaign_start','campaign_days','brand','welcome_title','welcome_text'])o[n]=f.elements[n].value;try{await api('/api/admin/settings','POST',o);toast('Настройки сохранены');await loadAll()}catch(err){toast(err.message)}};
 const mailingForm=$('#mailing-form');
@@ -577,6 +624,6 @@ async function restoreLogin(){
   try{
     if(key)showPanel(await api('/api/admin/session'));
     else if(old)await signIn('',old);
-  }catch{sessionStorage.removeItem('panel-session');key=''}
+  }catch(error){toast(error.message)}
 }
 restoreLogin();
