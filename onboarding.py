@@ -183,7 +183,7 @@ def reward(db,uid,day,prefix=""):
             notice(db,uid,f"gift:{prefix}{day}:file",now,attachment[0],now+86400)
     if prefix or not qualified:return
     settings=dict(db.execute("SELECT key,value FROM settings"))
-    start=max(date.fromisoformat(settings["campaign_start"]),date.fromisoformat(db.execute("SELECT started_on FROM users WHERE id=?",(uid,)).fetchone()[0]))
+    start=date.fromisoformat(settings["campaign_start"])
     tz=ZoneInfo("Europe/Moscow")
     today=datetime.now(tz).date()
     next_day=max(2,(today-start).days+2)

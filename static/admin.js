@@ -68,7 +68,6 @@ function renderOverview({first,early,next_day,next_date,queue}) {
   $('#ops-prize').hidden = !available || !first.reward;
   $('#ops-prize strong').textContent = available ? first.reward : '';
   const schedule = [];
-  if (early && available) schedule.push('Первое окошко уже доступно.');
   if (next_date) {
     const date = new Date(next_date+'T00:00:00+03:00').toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long'});
     schedule.push('Окошко '+next_day+' откроется '+date+' в 00:00 МСК.');

@@ -52,7 +52,7 @@ async function api(path,body){
   return data;
 }
 function dateFor(day){
-  const start=[state.settings.campaign_start,state.user.started_on].sort().pop();
+  const start=state.settings.campaign_start;
   const ms=Date.parse(start+'T12:00:00+03:00')+(day-1)*86400000;
   return new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'}).format(ms);
 }
@@ -100,7 +100,7 @@ function schoolDoor(g){
   const image=element('img');image.alt='';image.loading='lazy';
   image.src=g.icon_url||(school?'art/schools/'+school[1]+'.webp':g.image_url||'art/uu-header.png');
   const label=element('span',name);
-  label.append(element('em',g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));
+  label.append(element('em',g.missed?'Пропущено':g.unlocked?status(g):dateFor(g.day)+' · Закрыто'));
   button.append(element('small',number(g.day)),image,label);
   button.onclick=()=>openGift(g.day);
   return button;
@@ -134,7 +134,7 @@ function teenDoor(g){
   poster.append(sculpture(g.day));
   const copy=element('div');copy.className='teen-caption';
   copy.append(element('small','День '+number(g.day)+(g.school?' · '+g.school:'')),element('strong',g.title),
-    element('em',g.unlocked?status(g):dateFor(g.day)));
+    element('em',g.missed?'Пропущено':g.unlocked?status(g):dateFor(g.day)));
   button.append(poster,copy);button.onclick=()=>openGift(g.day);
   return button;
 }
@@ -160,7 +160,7 @@ function renderTeenToday(gifts,earned,next){
   $('#calendar-info').textContent=gifts.length?'Открыто '+gifts.filter(g=>g.unlocked).length+' из '+gifts.length:'Здесь появятся задания ВО, МКТ и Uteens.';
 }
 function render(){
-  const gifts=state.gifts, earned=gifts.filter(g=>g.claimed), next=gifts.find(g=>!g.unlocked);
+  const gifts=state.gifts, earned=gifts.filter(g=>g.claimed), next=gifts.find(g=>g.day>state.available_days&&!g.unlocked);
   featured=gifts.find(g=>g.day===state.available_days&&actionable(g))||gifts.find(actionable)||gifts.find(g=>g.unlocked&&!g.claimed);
   $('#hero-art').hidden=teenCalendar&&!featured?.image_url;
   $('#hero-art').src=featured?.image_url||'art/winter/tree.webp';
@@ -186,6 +186,10 @@ function render(){
   }));
   if(teenCalendar){
     renderTeenToday(gifts,earned,next);
+  }
+  if(gifts.length && !next && !featured && state.available_days>gifts[gifts.length-1].day){
+    $('#hero-title').textContent='Адвент завершён';
+    $('#hero-info').textContent=earned.length?'Твои подарки сохранены в коллекции.':'Все окошки уже закрыты.';
   }
   typesetLabels('#hero-title,#hero-info,#hero-label,#hero-action,#next-title,#calendar-info,#score');
   fitHero();
@@ -250,7 +254,12 @@ function openGift(day){
   const gift=getGift(day);if(!gift?.unlocked)return;
   selectedDay=day;drawSheet(gift);$('#task-answer').value=drafts.get(day)||'';
   sheet.showModal();sheet.scrollTop=0;syncBack();
-  api('event',{event:'gift_open',day}).catch(()=>{});
+  api('event',{event:'gift_open',day}).catch(error=>{
+    if(error.code==='window_closed')refresh();
+    if(selectedDay===day && !gift.claimed){
+      $('#claim-note').textContent='Не удалось сохранить открытие. Открой окошко ещё раз до полуночи по Москве.';
+    }
+  });
 }
 $('#task-answer').oninput=e=>drafts.set(selectedDay,e.target.value);
 $('.close').onclick=()=>sheet.close();

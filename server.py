@@ -63,7 +63,7 @@ def connect():
         with con:
             yield con
 
-DEFAULT_FLOW = [{"text": "Добро пожаловать в адвент Universal University. Школы кино, дизайна, музыки и других направлений собрали задания и подарки в одном календаре.\n\nПервое окошко уже открыто! Второе появится не раньше 16 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже.\n\nОткрывай первое окошко.", "button": "Открыть мой адвент"}]
+DEFAULT_FLOW = [{"text": "Добро пожаловать в адвент Universal University. Школы кино, дизайна, музыки и других направлений собрали задания и подарки в одном календаре.\n\nКаждый день в 00:00 по Москве открывается новое окошко. Открой его до полуночи, и сможешь забрать подарок позже. Пропущенные окошки закрываются.", "button": "Открыть мой адвент"}]
 
 def read_flow(db):
     row = db.execute("SELECT steps FROM bot_flow WHERE id=1").fetchone()
@@ -172,6 +172,10 @@ def init_db():
         db.executemany("INSERT OR IGNORE INTO teen_gifts(day) VALUES(?)",((day,) for day in range(1,17)))
         defaults = {"campaign_start":"2026-12-15", "timezone":"Europe/Moscow", "campaign_days":"12", "brand":"Universal University", "welcome_title":"Твой декабрь, чтобы создавать новое", "welcome_text":"Открывай по одному окошку каждый день, выполняй короткие задания и собирай свой маршрут."}
         for key, value in defaults.items(): db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key,value))
+        db.execute("CREATE INDEX IF NOT EXISTS events_user_event_day ON events(user_id,event,day)")
+        old_rule = "Начинаем 15 декабря. Если присоединишься позже, начнёшь с первого окошка. Следующие открываются в полночь по Москве, а пропущенные можно забрать позже."
+        new_rule = "Каждый день в 00:00 по Москве открывается новое окошко. Открой его до полуночи, и сможешь забрать подарок позже. Пропущенные окошки закрываются."
+        db.execute("UPDATE bot_flow SET steps=replace(steps,?,?) WHERE instr(steps,?)>0", (old_rule,new_rule,old_rule))
         sync_calendar_starts(db)
         for idx, row in enumerate(SEED_GIFTS, 1):
             db.execute("INSERT OR IGNORE INTO gifts(day,title,category,teaser,body,reward,action_label,action_url,icon) VALUES(?,?,?,?,?,?,?,?,?)", (idx,*row))
@@ -219,21 +223,38 @@ def sync_calendar_starts(db):
                   WHERE started_on<>max(:start,date(first_seen,'+3 hours'))""", {"start":start})
 
 
-def day_state(db, user_row, prefix=""):
-    cfg = settings(db); today = now_msk().date(); start = date.fromisoformat(cfg["campaign_start"])
-    user_start = date.fromisoformat(user_row["started_on"])
-    if today < start: available = 1
-    else: available = min(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0] if prefix else int(cfg["campaign_days"]), (today - max(start,user_start)).days + 1)
-    return available
+def campaign_day(start):
+    return (now_msk().date() - date.fromisoformat(start)).days + 1
+
+
+def calendar_access(db, uid, prefix):
+    cfg = settings(db)
+    start = cfg["campaign_start"]
+    today = campaign_day(start)
+    limit = (db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0] or 0
+             if prefix else int(cfg["campaign_days"]))
+    # Only an actual opening on the scheduled Moscow date reserves a window.
+    allowed = {row[0] for row in db.execute("""
+        SELECT DISTINCT day FROM events WHERE user_id=? AND event=?
+        AND date(created_at,'+3 hours')=date(?,(day-1)||' days')
+        AND day<?""", (uid, prefix+"gift_open", start, today))}
+    if 1 <= today <= limit:
+        allowed.add(today)
+    claims = {r[0] for r in db.execute(f"SELECT day FROM {prefix}claims WHERE user_id=?", (uid,))}
+    statuses = dict(db.execute(f"SELECT day,status FROM {prefix}submissions WHERE user_id=?", (uid,)))
+    allowed.update(claims)
+    allowed.update(day for day in statuses if day <= today)
+    return today, {day for day in allowed if 1 <= day <= limit}, claims, statuses
+
 
 def overview(db):
     cfg = settings(db)
     today = now_msk().date()
     start = date.fromisoformat(cfg["campaign_start"])
     first = db.execute("SELECT title,body,reward,active,image_url,task_mode FROM gifts WHERE day=1").fetchone()
-    upcoming = db.execute("SELECT min(day) FROM gifts WHERE active=1 AND day BETWEEN 2 AND ?",
-                          (int(cfg["campaign_days"]),)).fetchone()[0]
-    next_date = max(start,today) + timedelta(days=upcoming-1) if upcoming else None
+    upcoming = db.execute("SELECT min(day) FROM gifts WHERE active=1 AND day BETWEEN ? AND ?",
+                          (max(1,(today-start).days+2),int(cfg["campaign_days"]))).fetchone()[0]
+    next_date = start + timedelta(days=upcoming-1) if upcoming else None
     queue = db.execute("""SELECT count(*) AS pending,
         CASE WHEN count(submitted_at)=count(*) THEN min(submitted_at) END AS oldest
         FROM submissions WHERE status='pending'""").fetchone()
@@ -257,12 +278,13 @@ def create_or_touch_user(db, telegram_user, start_param):
 
 def returning_participant(db, user, prefix=""):
     uid=user["id"]
-    total=db.execute(f"SELECT count(*) FROM {prefix}claims WHERE user_id=?",(uid,)).fetchone()[0]
+    today, allowed, claims, _ = calendar_access(db, uid, prefix)
+    total = len(claims)
     gift=db.execute(f"""SELECT g.day,g.title,h.name,c.day AS claimed,s.status
         FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day
         LEFT JOIN {prefix}claims c ON c.day=g.day AND c.user_id=?
         LEFT JOIN {prefix}submissions s ON s.day=g.day AND s.user_id=?
-        WHERE g.active=1 AND g.day<=? ORDER BY g.day DESC LIMIT 1""",(uid,uid,day_state(db,user,prefix))).fetchone()
+        WHERE g.active=1 AND g.day=?""",(uid,uid,today if today in allowed else 0)).fetchone()
     body="Продолжим с твоего окошка?" if total==0 else f"С возвращением. В твоей коллекции подарков — {total}."
     if gift and gift["claimed"] is None:
         host=f" · {gift['name']}" if gift["name"] else ""
@@ -275,7 +297,7 @@ def returning_participant(db, user, prefix=""):
         body+=" Подарок из этого окошка уже там."
         label,target="Мои подарки","?section=collection"
     else:
-        body="Первое окошко ещё готовится. Здесь появятся задания и подарки от школ UU."
+        body="Сегодня нового окошка нет. Загляни в календарь."
         label,target="Открыть календарь","?section=calendar"
     return {"text":body,"reply_markup":{"inline_keyboard":[[{"text":label,"web_app":{"url":APP_URL+target+("&branch=uteens" if prefix else "")}}]]}}
 
@@ -296,9 +318,9 @@ def window_icons(db):
     return icons
 
 
-def public_gift(gift, available, claimed, status):
+def public_gift(gift, today, allowed, claimed, status):
     item = {key:gift[key] for key in ("day","title","icon","active","image_url","school","icon_url")}
-    item.update(unlocked=gift["day"]<=available, claimed=claimed)
+    item.update(unlocked=gift["day"] in allowed, missed=gift["day"] < today and gift["day"] not in allowed, claimed=claimed)
     if item["unlocked"]:
         item.update({key:gift[key] for key in ("category","teaser","body","task_mode")})
         formatting=json.loads(gift["formatting"])
@@ -614,10 +636,9 @@ class Handler(BaseHTTPRequestHandler):
                 track(db,user["id"],prefix+"calendar_view")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
-                available=day_state(db,user,prefix); gifts=db.execute(f"SELECT g.*, h.name AS school,n.status AS document_status FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day",(user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
-                claims={x["day"] for x in db.execute(f"SELECT day FROM {prefix}claims WHERE user_id=?",(user["id"],))}
-                statuses=dict(db.execute(f"SELECT day,status FROM {prefix}submissions WHERE user_id=?",(user["id"],)))
-                return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
+                available, allowed, claims, statuses = calendar_access(db,user["id"],prefix)
+                gifts=db.execute(f"SELECT g.*, h.name AS school,n.status AS document_status FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day",(user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
+                return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, allowed, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
             if path=="/api/admin/funnel":
                 counts=dict(db.execute("SELECT stage,count(*) FROM funnel_people GROUP BY stage"))
                 pending=db.execute("SELECT count(*) FROM funnel_people WHERE crm_status='pending'").fetchone()[0]
@@ -747,7 +768,7 @@ class Handler(BaseHTTPRequestHandler):
                 if BOT_TOKEN and not onboarding.has_phone(db,user["id"]):
                     return self.json({"code":"phone_required","error":"Отправь /start в чате с ботом и поделись своим контактом."},403)
                 day=data.get("day")
-                if type(day) is not int or not 1<=day<=day_state(db,user,prefix):
+                if type(day) is not int or day not in calendar_access(db,user["id"],prefix)[1]:
                     return self.json({"error":"Окошко закрыто"},403)
                 gift=db.execute(f"SELECT * FROM {prefix}gifts WHERE day=? AND active=1",(day,)).fetchone()
                 if not gift: return self.json({"error":"Окошко скрыто"},404)
@@ -791,7 +812,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"error":"Gift unavailable"},400)
                 if day is not None:
                     day=int(day)
-                    if day>day_state(db,user,prefix):return self.json({"error":"Gift is locked"},403)
+                    if event in ("gift_open","cta_click") and day not in calendar_access(db,user["id"],prefix)[1]:
+                        return self.json({"error":"Окошко закрыто","code":"window_closed"},403)
                 if event=="gift_open":
                     track(db,user["id"],prefix+event,day); db.execute("UPDATE users SET consent=MAX(consent,?) WHERE id=?",(int(bool(data.get("consent"))),user["id"]))
                 elif event in ("gift_claim","task_complete"):
