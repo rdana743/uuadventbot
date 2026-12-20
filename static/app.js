@@ -347,6 +347,7 @@ function useTelegramLink(id, open) {
   });
 }
 useTelegramLink('wish-choose', tg?.openLink);
+useTelegramLink('certificate-link', tg?.openLink);
 const inviteSheet = $('#invite-sheet');
 const styles = $('#invite-styles');
 const inviteSend = $('#invite-send');

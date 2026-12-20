@@ -47,6 +47,30 @@ textarea{background:#211b30;color:white;border-color:#554a67}
 .wish-card::before{border-color:#f5dcff80}.wish-card p,.wish-card small{color:#f7ecff}.wish-card p{text-shadow:0 1px 4px #210e31}
 #invite-styles{background:#221c31;border-color:#463951}#invite-styles span{color:#d6cce3}#invite-styles :checked+span{background:#e8d8ff;color:#26143c}
 .wish-card::before{background:url("art/winter/stars.webp") center/contain no-repeat;top:8px;right:4px;width:86px;height:80px;border:0;transform:rotate(8deg);opacity:.85}
+.uteens .gift-idea,.gift-idea.wish-card::before{display:none}
+.gift-idea.wish-card{
+  background:
+    radial-gradient(ellipse 75% 100% at 105% -5%,#ffb991 0%,#fc6f9c 42%,transparent 93%),
+    radial-gradient(ellipse 96% 95% at -10% 112%,#5585ff 1%,#5734be 46%,transparent 91%),
+    linear-gradient(140deg,#421233 0%,#8d175a 48%,#de317e 82%,#fc6687 100%);
+}
+.gift-idea.wish-card h2{margin-bottom:15px}
+.gift-idea.wish-card p{max-width:290px;line-height:1.4;text-wrap:pretty}
+.gift-idea.wish-card a{background:#fff;text-decoration:none;color:#231137}
+.gift-art{
+  pointer-events:none;position:absolute;right:13px;top:31px;
+  width:clamp(72px,calc(100% - 227px),119px);aspect-ratio:119/76;border-radius:8px;
+  transform:perspective(380px) rotateZ(13deg) rotateY(-16deg) rotateX(7deg);
+  box-shadow:inset 0 0 0 .7px #fff9,1px 2px 0 #684c8980,1px 9px 16px -3px #5304406b;
+  background:radial-gradient(85% 115% at 95% 0%,#75e7ff,transparent 71%),
+    linear-gradient(125deg,#d9e8ff 0%,#ababfc 19%,#bcf7fc 35%,#fff5ce 51%,#ffa6d8 72%,#9583ed 91%,#f2ebff);
+}
+.gift-art .mini-logo{position:absolute;width:45%;top:12%;left:7%;filter:brightness(.06)}
+.gift-art .mini-stars{position:absolute;width:50%;right:-2.5%;bottom:-4%;transform:rotate(-25deg)}
+.gift-art .mini-type{position:absolute;bottom:12%;left:7.5%;font:600 clamp(3px,calc(2.5vw - 4.75px),5px)/1.1 Arial;letter-spacing:.085em;color:#221535}
+@media(max-width:350px){
+  .gift-idea.wish-card h2{font-size:25px}
+}
 .cover:has(img[src*="gift-media/"]) img{width:55%;object-fit:contain}
 
 .door.school-door,#peek-doors .school-door{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;background:#191728;color:#fff;padding:12px;gap:4px;border:0;border-radius:11px;min-width:0}

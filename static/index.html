@@ -2,7 +2,7 @@
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#090618"><title>Адвент · Universal University</title>
-<link rel="stylesheet" href="mobile.css"><link rel="stylesheet" href="uteens.css"><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="mobile.css?v=certificate-1"><link rel="stylesheet" href="uteens.css"><script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head><body><main>
 <header><img class="uu-wordmark" src="art/uu-header.png" width="610" height="210" alt="Universal University"><span>Адвент</span></header>
 <section id="today"><div class="hero"><div class="orbit"></div><img id="hero-art" src="art/winter/tree.webp" alt=""><div class="hero-copy"><small id="hero-label">ТВОРЧЕСКИЙ АДВЕНТ</small><h1 id="hero-title">Твой декабрь<br>для идей</h1><p id="hero-info">Творческие задания и подарки Universal University.</p></div><button id="hero-action" disabled>Загрузка…</button></div>
@@ -17,6 +17,17 @@
   <p>Открой понравившееся желание и нажми «Сохранить к себе».</p>
   <a id="wish-choose" href="https://ohmywishes.com/users/universal_university" target="_blank" rel="noopener noreferrer">Выбрать желание <span aria-hidden="true">↗</span></a>
   <button type="button" id="wish-share">Отправить подборку другу</button>
+</article>
+<article class="wish-card gift-idea" aria-labelledby="certificate-title">
+  <small>ДЛЯ БЛИЗКИХ</small>
+  <div class="gift-art" aria-hidden="true">
+    <img class="mini-logo" src="art/uu-header.png" alt="">
+    <img class="mini-stars" src="art/winter/stars.webp" alt="">
+    <span class="mini-type">ПОДАРОЧНЫЙ<br>СЕРТИФИКАТ</span>
+  </div>
+  <h2 id="certificate-title">Сертификат<br>на обучение</h2>
+  <p>Ты выбираешь сумму, а получатель — чему учиться в&nbsp;Universal University.</p>
+  <a id="certificate-link" href="https://u.university/gift-certificate/?utm_source=telegram&amp;utm_medium=miniapp&amp;utm_campaign=advent_certificate" target="_blank" rel="noopener noreferrer">Подарить сертификат <span aria-hidden="true">↗</span></a>
 </article></section>
 <nav aria-label="Разделы приложения"><button data-page="today"><i>✳</i>Сегодня</button><button data-page="calendar"><i>▦</i>Календарь</button><button data-page="collection"><i>◇</i>Подарки</button></nav>
 </main><dialog id="sheet" aria-labelledby="modal-title"><article><button class="close" aria-label="Закрыть">×</button><div class="cover"><img id="sheet-art" alt=""><small id="modal-category"></small><b id="modal-day"></b></div><section><div id="modal-topic"></div><h2 id="modal-title"></h2><p id="modal-teaser"></p><div id="task"><small>ЗАДАНИЕ</small><p id="modal-body"></p></div><label id="response-wrap"><span id="response-label"></span><textarea rows="3" maxlength="2000" id="task-answer"></textarea></label><div id="reward-wrap"><small>ТВОЙ ПОДАРОК</small><strong id="modal-reward"></strong></div><p id="claim-note" role="status"></p><button id="gift-action" class="primary"></button></section></article></dialog>
@@ -26,4 +37,4 @@
 <div class="invite-preview"><p id="invite-text"></p><strong id="invite-link"></strong></div>
 <p id="invite-status" role="status"></p><a class="invite-cta" id="invite-send" href="https://t.me/share/url">Выбрать чат <span aria-hidden="true">↗</span></a>
 <a id="invite-fallback" hidden>Переслать из бота со ссылкой внутри текста</a></section></dialog>
-<div id="toast" role="status"></div><script src="formatted-text.js"></script><script src="app.js?v=shared-days-1"></script></body></html>
+<div id="toast" role="status"></div><script src="formatted-text.js"></script><script src="app.js?v=certificate-1"></script></body></html>
