@@ -66,10 +66,15 @@ function renderTrend(days) {
 function renderAnalytics(data) {
   $('#bi-campaigns').innerHTML=data.campaigns.map(c=>`<tr><td>${escape(c.title)}</td><td>${escape(statusLabel(c.status))}</td><td>${c.sent}</td><td>${c.failed}</td><td>${c.tracked?c.clicks:'—'}</td><td>${c.tracked?percent(c.clicks,c.sent):'—'}</td><td>${c.tracked?c.gifts:'—'}</td></tr>`).join('')||'<tr><td colspan="7">Кампаний пока нет</td></tr>';
   const d1 = data.retention[0];
+  const funnel = data.first_gift_funnel;
+  const phoneShare = data.users
+    ? (funnel.contact / data.users).toLocaleString('ru-RU', {style:'percent', maximumFractionDigits:1}) + ' участников'
+    : 'нет участников';
   const value = percent(data.claimed,data.users);
   $('#bi-conversion').innerHTML = `<div><span>Конверсия в подарок</span><strong>${value}</strong><small>${data.claimed} из ${data.users} участников забрали подарок</small></div><i class="bi-ring" aria-hidden="true" style="--segment:${data.users ? 360*data.claimed/data.users : 0}deg"></i>`;
   const cards = [
     ['Участники',data.users,'первый вход в бот'],
+    ['Передали номер телефона',funnel.contact,phoneShare],
     ['Открывали календарь',data.calendars,'уникальные участники'],
     ['Возврат на D1',percent(d1.returned,d1.eligible),d1.eligible ? d1.returned+' из '+d1.eligible+' участников' : 'пока мало истории']
   ];
@@ -78,8 +83,7 @@ function renderAnalytics(data) {
   $('#bi-retention').innerHTML = data.retention.map(r => `<div class="bi-tile ${r.eligible?'':'unobserved'}" style="--fill:${r.eligible ? 8+65*r.returned/r.eligible : 0}%"><small>День ${r.day}</small>
     <b>${percent(r.returned,r.eligible)}</b><span>${r.eligible ? r.returned+' из '+r.eligible : 'Нет данных'}</span></div>`).join('');
   $('#bi-sources').innerHTML = ranking(data.sources.map(r=>[sourceTitle(r.source),r.users]),data.users) || '<p>Нет источников</p>';
-  const stages=[['started','Запустили бота'],['agreed','Подтвердили согласие'],['contact','Передали контакт'],['track','Выбрали трек'],['opened','Открыли mini-app'],['gift','Забрали первый подарок']];
-  const funnel=data.first_gift_funnel;
+  const stages=[['started','Запустили бота'],['agreed','Подтвердили согласие'],['contact','Передали номер телефона'],['track','Выбрали трек'],['opened','Открыли mini-app'],['gift','Забрали первый подарок']];
   $('#bi-funnel').innerHTML=stages.map(([key,label],i)=>{
     const count=funnel[key];
     const conversion=i?percent(count,funnel[stages[i-1][0]]):'—';
