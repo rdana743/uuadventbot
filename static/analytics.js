@@ -7,6 +7,7 @@ const shortDate = value => value.slice(8) + '.' + value.slice(5, 7);
 let reportRequest = 0;
 
 async function loadAnalytics() {
+  if (!$('#teen-report').hidden) return loadTeenReport();
   const request = ++reportRequest;
   const source = biSource.selectedIndex > 0 ? biSource.value : null;
   const params = new URLSearchParams({period: biPeriod.value});
@@ -90,4 +91,120 @@ function renderAnalytics(data) {
     return `<div class="bi-rank"><span>${label}</span><b>${count}</b><small>${conversion}</small><div class="rank-track"><i style="width:${funnel.started?100*count/funnel.started:0}%"></i></div></div>`;
   }).join('');
   $('#bi-gifts').innerHTML = data.gifts.map(g=>`<tr><td>${g.day}</td><td>${escape(g.title)}</td><td>${g.opens}</td><td>${g.claims}</td></tr>`).join('');
+}
+
+const teenSource = $('#ut-source');
+const teenQuery = $('#ut-query');
+const teenFilters = ['period','source','route','track'];
+const teenDate = new Intl.DateTimeFormat('ru-RU',{
+  timeZone:'Europe/Moscow', day:'2-digit', month:'2-digit', year:'2-digit',
+  hour:'2-digit', minute:'2-digit'
+});
+let teenPage = 1, teenTimer, teenRequest = 0;
+function showTeenList(name) {
+  for (const button of $$('#ut-tabs button')) {
+    const selected = button.dataset.list === name;
+    button.setAttribute('aria-pressed', String(selected));
+    $('#ut-'+button.dataset.list).hidden = !selected;
+  }
+}
+for (const button of $$('#ut-tabs button')) button.onclick = () => showTeenList(button.dataset.list);
+for (const button of $$('#calendar-reports button')) button.onclick = () => {
+  const teens = button.dataset.report === 'uteens';
+  for (const tab of $$('#calendar-reports button')) tab.setAttribute('aria-pressed',String(tab===button));
+  $('#main-report').hidden = teens;
+  $('#teen-report').hidden = !teens;
+  clearTimeout(teenTimer);
+  loadAnalytics();
+};
+function filterTeens(){
+  teenQuery.value = '';
+  loadTeenReport();
+}
+for (const key of teenFilters) $('#ut-'+key).onchange = filterTeens;
+$('#ut-reset').onclick = () => {
+  for (const key of teenFilters) $('#ut-'+key).selectedIndex = 0;
+  filterTeens();
+};
+teenQuery.oninput = () => {
+  clearTimeout(teenTimer);
+  ++teenRequest;
+  teenTimer = setTimeout(()=>loadTeenReport(),300);
+};
+$('#ut-prev').onclick = () => loadTeenReport(teenPage-1);
+$('#ut-next').onclick = () => loadTeenReport(teenPage+1);
+
+async function loadTeenReport(page=1) {
+  clearTimeout(teenTimer);
+  const request = ++teenRequest;
+  const status = $('#ut-status');
+  const params = {page,search:teenQuery.value.trim()};
+  for (const key of teenFilters) params[key] = $('#ut-'+key).value;
+  if (teenSource.selectedIndex===0) delete params.source;
+  status.textContent = 'Загружаем статистику Uteens…';
+  $('#ut-results').setAttribute('aria-busy','true');
+  try {
+    const data = await api('/api/admin/uteens-analytics','POST',params);
+    if (request!==teenRequest) return;
+    teenSource.options.length = 2;
+    for (const src of data.options) teenSource.add(new Option(sourceTitle(src),src));
+    if (params.source!==undefined && !data.options.includes(params.source) && params.source!==':schools'){
+      teenSource.add(new Option(sourceTitle(params.source),params.source));
+    }
+    teenSource.value = params.source ?? '*';
+    renderTeenReport(data);
+    status.textContent = '';
+    $('#ut-results').hidden = false;
+  } catch(error) {
+    if (request!==teenRequest) return;
+    $('#ut-results').hidden = true;
+    status.textContent = error.message+' ';
+    const retry = document.createElement('button');
+    retry.textContent = 'Повторить';
+    retry.onclick = () => loadTeenReport(page);
+    status.append(retry);
+  } finally {
+    if (request===teenRequest) $('#ut-results').removeAttribute('aria-busy');
+  }
+}
+
+function renderTeenReport(data){
+  const t=data.totals;
+  const cards=[
+    ['Открыли Uteens',t.visitors,'уникальных посетителей'],
+    ['Из других школ',t.other_schools,'по первому входу в бот'],
+    ['По кнопке',t.switched,'из основного адвента'],
+    ['Вернулись',t.returned,'в другой день'],
+    ['Открыли окошко',t.opened,'хотя бы одно'],
+    ['Забрали подарок',t.claimed, t.visitors ? percent(t.claimed,t.visitors)+' посетителей' : 'нет посетителей']
+  ];
+  $('#ut-kpis').innerHTML=cards.map(([title,count,note])=>
+    `<article><span>${title}</span><b>${count.toLocaleString('ru-RU')}</b><small>${note}</small></article>`).join('');
+  $('#ut-source-rows').innerHTML=data.sources.map((r,index)=>
+    `<tr><td><button type="button" data-index="${index}">${escape(sourceTitle(r.source))} ↗</button></td>
+    <td><b>${r.visitors}</b></td><td>${r.prior}</td><td>${r.switched}</td><td>${r.opened}</td><td>${r.claimed}</td></tr>`
+  ).join('') || '<tr><td colspan="6">По этим фильтрам нет посещений Uteens.</td></tr>';
+  for(const button of $$('#ut-source-rows button')) button.onclick=()=>{
+    teenSource.value=data.sources[Number(button.dataset.index)].source;
+    showTeenList('people');
+    filterTeens();
+  };
+  const trackName = Object.fromEntries([...$('#ut-track').options].map(o=>[o.value,o.text]));
+  $('#ut-person-rows').innerHTML=data.people.map(p=>{
+    const path = p.switched ? 'По кнопке из основного' : p.prior ? 'Ранее был в основном' : 'Переход не зафиксирован';
+    const tg = p.username ? `@${escape(p.username)} · ` : '';
+    return `<tr><td><b>${escape(p.first_name)||'Участник'}</b><small>${tg}ID ${escape(p.telegram_id)}</small></td>
+      <td>${escape(sourceTitle(p.source))}</td><td>${escape(trackName[p.track]||'Не выбран')}<small>${escape(p.direction)}</small></td>
+      <td>${path}</td><td>${teenDate.format(new Date(p.first_view))}<small>${teenDate.format(new Date(p.last_view))}</small></td>
+      <td>${p.opened.length}</td><td>${p.claimed.length}</td></tr>`;
+  }).join('') || '<tr><td colspan="7">Участники не найдены.</td></tr>';
+  $('#ut-found').textContent='Найдено участников: '+data.matches;
+  teenPage=data.page;
+  $('#ut-pager').hidden=data.pages<2;
+  $('#ut-page').textContent=data.page+' из '+data.pages;
+  $('#ut-prev').disabled=data.page<=1;
+  $('#ut-next').disabled=data.page>=data.pages;
+  $('#ut-window-rows').innerHTML=data.windows.map(w=>
+    `<tr><td>${w.day}</td><td>${escape(w.title)}</td><td>${w.opened}</td><td>${w.claimed}</td></tr>`
+  ).join('') || '<tr><td colspan="4">За этот период окошки не открывали и подарки не забирали.</td></tr>';
 }

@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#191a1b"><title>Адвент · HUMA</title>
-<link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="studio.css?v=phone-count-1"></head>
+<link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="studio.css?v=uteens-report-1"></head>
 <body><main class="admin-shell">
 <section id="login-view" class="login-card"><div class="login-art"><div class="partner-logos"><img class="agency-logo" src="art/huma-logo.webp" alt="HUMA"><span aria-hidden="true">×</span><img class="university-logo" src="art/uu-logo-white.png" alt="Universal University"></div><img src="art/01.webp" alt=""></div>
 <div class="login-body"><span class="section-overline">HUMA / АДВЕНТ</span><h1>Вход в панель</h1>
@@ -40,6 +40,11 @@
 </section>
 <section id="tab-analytics" class="tab-panel hidden">
 <header class="report-heading"><h1>Аналитика адвента</h1><span>Часовой пояс · Москва</span></header>
+<div class="report-tabs" id="calendar-reports" role="group" aria-label="Календарь">
+  <button type="button" aria-pressed="true" data-report="main">Основной адвент</button>
+  <button type="button" aria-pressed="false" data-report="uteens">Uteens · детский календарь</button>
+</div>
+<div id="main-report">
 <div class="bi-filters"><label>Источник первого входа<select id="bi-source"><option value="">Все источники</option></select></label>
 <label>Дата первого входа<select id="bi-period"><option value="all">За всё время</option><option value="7">Последние 7 дней</option><option value="30">Последние 30 дней</option></select></label></div>
 <p id="bi-status" role="status"></p><div id="bi-report" hidden>
@@ -50,6 +55,55 @@
 <article class="panel"><h2>Результаты рассылок</h2><p>Показатели по выбранной когорте участников. Переход — запуск бота по ссылке из сообщения. Получатель подарка учитывается в последней открытой кампании в течение 72 часов после перехода.</p><div class="table-scroll"><table><thead><tr><th>Кампания</th><th>Состояние</th><th>Отправлено</th><th>Ошибки</th><th>Перешли</th><th>CTR</th><th>Получили подарок</th></tr></thead><tbody id="bi-campaigns"></tbody></table></div></article><div class="bi-columns"><article class="panel"><h2>Источники первого входа</h2><div id="bi-sources"></div></article><article class="panel"><h2>От старта до первого подарка</h2><p>Участники анкеты из выбранной когорты. Процент показывает переход с предыдущего шага.</p><div id="bi-funnel"></div></article></div>
 <article class="panel"><h2>Возвращаемость</h2><p>Доля участников, открывших календарь на конкретный день после первого входа. В расчёт входят только завершённые дни.</p><div id="bi-retention"></div></article>
 <article class="panel"><h2>Окошки и подарки</h2><div class="table-scroll"><table><thead><tr><th>День</th><th>Подарок</th><th>Открыли</th><th>Забрали</th></tr></thead><tbody id="bi-gifts"></tbody></table></div></article>
+</div></div>
+<div id="teen-report" hidden>
+  <div class="bi-filters">
+    <label>Посещения Uteens<select id="ut-period">
+      <option value="all">За всё время</option><option value="1">Сегодня</option>
+      <option value="7">Последние 7 дней</option><option value="30">Последние 30 дней</option>
+    </select></label>
+    <label>Источник первого входа в бот<select id="ut-source">
+      <option value="*">Все источники</option><option value=":schools">Из других школ</option>
+    </select></label>
+    <label>Путь в Uteens<select id="ut-route">
+      <option value="all">Все посетители</option><option value="prior">Ранее открывали основной</option>
+      <option value="switch">По кнопке из основного</option>
+    </select></label>
+    <label>Текущий трек в анкете<select id="ut-track">
+      <option value="all">Все треки</option><option value="teen">Для подростка или ребёнка</option>
+      <option value="higher">Высшее образование</option><option value="adult">Взрослые</option>
+      <option value="none">Не выбран</option>
+    </select></label>
+    <button type="button" id="ut-reset">Сбросить</button>
+  </div>
+  <p role="status" id="ut-status"></p>
+  <div id="ut-results" hidden>
+    <div id="ut-kpis"></div>
+    <article class="panel">
+      <div class="report-tabs" id="ut-tabs" role="group" aria-label="Разрез отчёта">
+        <button type="button" data-list="schools" aria-pressed="true">По школам</button>
+        <button type="button" data-list="people" aria-pressed="false">Участники</button>
+        <button type="button" data-list="windows" aria-pressed="false">Окошки</button>
+      </div>
+      <div id="ut-schools">
+        <p>Нажмите на источник, чтобы увидеть посетителей Uteens. В каждой строке считаем людей, повторные открытия не увеличивают число.</p>
+        <div class="table-scroll"><table><thead><tr><th>Первый вход в бот</th><th>Открыли Uteens</th><th>Ранее были в основном</th><th>По кнопке</th><th>Открыли окошко</th><th>Забрали подарок</th></tr></thead><tbody id="ut-source-rows"></tbody></table></div>
+      </div>
+      <div id="ut-people" hidden>
+        <div class="ut-search"><input id="ut-query" type="search" aria-label="Поиск по посетителям" maxlength="100" placeholder="Имя, @username или Telegram ID"><span id="ut-found"></span></div>
+        <div class="table-scroll"><table><thead><tr><th>Участник</th><th>Источник</th><th>Текущий трек</th><th>Путь</th><th>Первое и последнее посещение за период</th><th>Окошки</th><th>Подарки</th></tr></thead><tbody id="ut-person-rows"></tbody></table></div>
+        <div id="ut-pager"><button type="button" id="ut-prev">← Назад</button><span id="ut-page"></span><button type="button" id="ut-next">Далее →</button></div>
+      </div>
+      <div id="ut-windows" hidden>
+        <div class="table-scroll"><table><thead><tr><th>День</th><th>Окошко Uteens</th><th>Открыли</th><th>Забрали подарок</th></tr></thead><tbody id="ut-window-rows"></tbody></table></div>
+      </div>
+    </article>
+    <div class="ut-notes">
+      <p><b>Из других школ</b> — первый вход по школьной ссылке. Общая ссылка UU, ссылка Uteens и входы без метки сюда не входят.</p>
+      <p><b>Ранее были в основном</b> — открывали основной календарь до посещения Uteens. Переход по кнопке учитывается отдельно с момента установки обновления. Эти группы могут пересекаться.</p>
+      <p>Дата фильтрует посещения Uteens, открытия окошек и получение подарков по Москве. Выбранный в анкете трек может измениться.</p>
+    </div>
+  </div>
 </div></section>
 <section id="tab-access" class="tab-panel hidden"><header class="report-heading"><h1>Доступ и журнал</h1></header>
 <div class="admin-columns"><form id="account-create" class="panel"><h2>Новый аккаунт</h2>
@@ -89,4 +143,4 @@
 <label class="check-label"><input type="checkbox" name="enabled"> Включить эту воронку вместо обычного сценария /start</label>
 <button class="primary-button">Сохранить воронку</button></form>
 <h2>Сценарий после /start</h2><p>Первое сообщение встречает пользователя. Каждая кнопка ведёт к следующему сообщению, последняя открывает календарь. Изменения действуют со следующего /start.</p><form id="flow-form" class="panel"><div id="flow-steps"></div><button type="button" id="flow-add">Добавить шаг</button><button class="primary-button">Сохранить сценарий</button></form></section><section id="tab-settings" class="tab-panel hidden"><div class="section-title"><div><span class="section-overline">ПАРАМЕТРЫ КАМПАНИИ</span><h2>Настройки</h2></div></div><form id="settings-form" class="panel settings-form"><label>Дата старта<input name="campaign_start" type="date" required></label><label>Количество окошек<input name="campaign_days" type="number" min="1" max="31" required></label><label>Название проекта<input name="brand"></label><label class="wide">Заголовок на первом экране<input name="welcome_title"></label><label class="wide">Короткое описание<textarea name="welcome_text" rows="3"></textarea></label><button class="primary-button">Сохранить настройки ↗</button></form><div class="panel logic-note"><span class="section-overline">КАК РАБОТАЕТ ДОСТУП</span><p>Расписание общее для всех. В 00:00 по Москве открывается новое окошко. Если участник открыл его в этот день, он может забрать подарок позже. Пропущенные окошки закрываются навсегда. В каждом календаре открытия учитываются отдельно.</p></div></section>
-</div></div><div role="status" id="admin-toast" class="toast"></div></main><script src="formatted-text.js"></script><script src="admin.js?v=design-choice-1"></script><script src="journey.js"></script><script src="analytics.js?v=phone-count-1"></script></body></html>
+</div></div><div role="status" id="admin-toast" class="toast"></div></main><script src="formatted-text.js"></script><script src="admin.js?v=uteens-report-1"></script><script src="journey.js"></script><script src="analytics.js?v=uteens-report-1"></script></body></html>

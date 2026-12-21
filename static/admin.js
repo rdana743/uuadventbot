@@ -607,7 +607,7 @@ $('#copy-school-link').addEventListener('click', async () => {
 });
 
 const auditNames={
-  login:'Вход',logout:'Выход',session:'Открытие панели',summary:'Обзор',analytics:'Аналитика',
+  login:'Вход',logout:'Выход',session:'Открытие панели',summary:'Обзор',analytics:'Аналитика','uteens-analytics':'Аналитика Uteens',
   submissions:'Очередь работ','mailing-sources':'Источники рассылок',users:'Аудитория',
   funnel:'Воронка участника',gifts:'Окошки','teen-day':'Новое окошко Uteens',flow:'Сценарий бота',settings:'Настройки',review:'Проверка работы',
   broadcast:'Рассылка','broadcast-preview':'Расчёт аудитории',accounts:'Аккаунты',audit:'Журнал',

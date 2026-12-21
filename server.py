@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from advent_analytics import report as analytics_report
+from uteens_analytics import report as uteens_report
 
 import onboarding
 import gift_choices
@@ -640,6 +641,8 @@ class Handler(BaseHTTPRequestHandler):
                 if BOT_TOKEN and not onboarding.has_phone(db,user["id"]):
                     return self.json({"code":"phone_required","error":"Отправь /start в чате с ботом и поделись своим контактом."},403)
                 track(db,user["id"],prefix+"calendar_view")
+                if prefix and urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("via") == ["main"]:
+                    track(db, user["id"], "teen_switch_from_main")
                 cfg=settings(db)
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
                 available, allowed, claims, statuses = calendar_access(db,user["id"],prefix)
@@ -762,6 +765,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"token":token,"account":self.actor})
             if path.startswith("/api/admin/") and not self.admin(db):
                 return self.json({"error":"Войдите в панель"},401)
+            if path == "/api/admin/uteens-analytics":
+                if not isinstance(data, dict):
+                    return self.json({"error":"Проверьте фильтры отчёта"},400)
+                try:
+                    result = uteens_report(db, data, now_msk().date())
+                except ValueError as error:
+                    return self.json({"error":str(error)},400)
+                return self.json(result)
             if path in ("/api/admin/navigation","/api/admin/copy"):
                 sections={"overview":"Обзор","analytics":"Аналитика","gifts":"Окошки","teens":"Окошки Uteens","reviews":"Проверка работ",
                           "audience":"Аудитория","mailings":"Рассылки","flow":"Сценарий","settings":"Настройки","access":"Доступ"}
