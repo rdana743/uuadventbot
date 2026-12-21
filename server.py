@@ -5,6 +5,7 @@ from __future__ import annotations
 from advent_analytics import report as analytics_report
 
 import onboarding
+import gift_choices
 import mailing_content
 import admin_access
 import base64
@@ -179,6 +180,7 @@ def init_db():
         sync_calendar_starts(db)
         for idx, row in enumerate(SEED_GIFTS, 1):
             db.execute("INSERT OR IGNORE INTO gifts(day,title,category,teaser,body,reward,action_label,action_url,icon) VALUES(?,?,?,?,?,?,?,?,?)", (idx,*row))
+        gift_choices.install(db)
 
 def now_msk(): return datetime.now(timezone.utc).astimezone(MOSCOW)
 def iso_now(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -257,7 +259,7 @@ def overview(db):
     next_date = start + timedelta(days=upcoming-1) if upcoming else None
     queue = db.execute("""SELECT count(*) AS pending,
         CASE WHEN count(submitted_at)=count(*) THEN min(submitted_at) END AS oldest
-        FROM submissions WHERE status='pending'""").fetchone()
+        FROM submissions WHERE status='pending' AND day!=?""", (gift_choices.DAY,)).fetchone()
     return {"first":dict(first) if first else None,"early":today<start,
             "next_day":upcoming,"next_date":next_date.isoformat() if next_date else None,
             "queue":dict(queue)}
@@ -333,14 +335,18 @@ def public_gift(gift, today, allowed, claimed, status):
             item.update({key:gift[key] for key in ("reward","action_url","action_label")})
     return item
 
-def grant_reward(db, uid, day, completed_task=True, prefix=""):
+def grant_reward(db, uid, day, completed_task=True, prefix="", choice=None):
+    if not prefix and day == gift_choices.DAY and choice not in gift_choices.OPTIONS:
+        raise ValueError("Missing gift choice")
     if db.execute(f"INSERT OR IGNORE INTO {prefix}claims VALUES(?,?,?)",(uid,day,iso_now())).rowcount:
         if completed_task: track(db,uid,prefix+"task_complete",day)
-        track(db,uid,prefix+"gift_claim",day)
+        if choice:
+            gift_choices.save(db, uid, choice)
+        track(db,uid,prefix+"gift_claim",day, {"choice": choice} if choice else None)
         db.execute("""UPDATE mailing_jobs SET converted=1 WHERE rowid=(
             SELECT j.rowid FROM mailing_jobs j JOIN users u ON u.telegram_id=j.chat_id
             WHERE u.id=? AND j.clicked_at>=? ORDER BY j.clicked_at DESC LIMIT 1)""",(uid,time.time()-72*3600))
-        onboarding.reward(db,uid,day,prefix)
+        onboarding.reward(db,uid,day,prefix,gift_choices.OPTIONS.get(choice))
 
 def rowdict(row): return dict(row) if row else None
 
@@ -638,7 +644,12 @@ class Handler(BaseHTTPRequestHandler):
                 if prefix: cfg.update(campaign_days=str(db.execute("SELECT max(day) FROM teen_gifts").fetchone()[0]),welcome_text="Окошки готовят ВО, МКТ и Uteens. Скоро здесь появится первое задание.")
                 available, allowed, claims, statuses = calendar_access(db,user["id"],prefix)
                 gifts=db.execute(f"SELECT g.*, h.name AS school,n.status AS document_status FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN funnel_notices n ON n.uid=? AND n.kind=('gift:' || ? || g.day || ':file') WHERE g.active=1 AND g.day<=? ORDER BY g.day",(user["id"],prefix,int(cfg["campaign_days"]))).fetchall()
-                return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":[public_gift(g, available, allowed, g["day"] in claims, statuses.get(g["day"])) for g in gifts]})
+                items = [public_gift(g, available, allowed, g["day"] in claims, statuses.get(g["day"])) for g in gifts]
+                if not prefix:
+                    for item in items:
+                        if item["day"] == gift_choices.DAY:
+                            gift_choices.present(db, user["id"], item)
+                return self.json({"onboarding":onboarding.profile(db,user["id"]),"school_tag":user["source"],"user":{"id":user["telegram_id"],"name":user["first_name"],"username":user["username"],"started_on":user["started_on"]},"settings":cfg,"available_days":available,"gifts":items})
             if path=="/api/admin/funnel":
                 counts=dict(db.execute("SELECT stage,count(*) FROM funnel_people GROUP BY stage"))
                 pending=db.execute("SELECT count(*) FROM funnel_people WHERE crm_status='pending'").fetchone()[0]
@@ -647,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"steps":read_flow(db)})
             if path=="/api/admin/submissions":
                 rows=db.execute(f"""SELECT s.*,u.first_name FROM {prefix}submissions s JOIN users u ON u.id=s.user_id
-                                   WHERE status='pending' ORDER BY s.rowid LIMIT 100""")
+                                   WHERE status='pending' AND s.day!=? ORDER BY s.rowid LIMIT 100""", (0 if prefix else gift_choices.DAY,))
                 return self.json({"items":[dict(row) for row in rows]})
             if path=="/api/admin/mailing-sources":
                 return self.json({"tracks":onboarding.config(db)["tracks"],"directions":[r[0] for r in db.execute("SELECT DISTINCT direction FROM funnel_people WHERE direction IS NOT NULL ORDER BY direction")],"sources":[r[0] for r in db.execute("SELECT DISTINCT source FROM users ORDER BY source COLLATE NOCASE")]})
@@ -665,7 +676,14 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
                 return self.json({"users":rows})
             if path=="/api/admin/gifts":
-                return self.json({"icons":window_icons(db),"gifts":[dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host,d.name AS document_name FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN window_documents w ON w.branch=? AND w.day=g.day LEFT JOIN gift_documents d ON d.id=w.document ORDER BY g.day",(prefix,))],"settings":settings(db)})
+                items = [dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host,d.name AS document_name FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN window_documents w ON w.branch=? AND w.day=g.day LEFT JOIN gift_documents d ON d.id=w.document ORDER BY g.day",(prefix,))]
+                if not prefix:
+                    counts = dict(db.execute("SELECT option_id,count(*) FROM gift_selections WHERE day=? GROUP BY option_id", (gift_choices.DAY,)))
+                    for item in items:
+                        if item["day"] == gift_choices.DAY:
+                            item["choices"] = [dict(opt, id=key, count=counts.get(key, 0))
+                                               for key, opt in gift_choices.OPTIONS.items()]
+                return self.json({"icons":window_icons(db),"gifts":items,"settings":settings(db)})
             return self.static(path)
     def do_POST(self):
         path=self.route_path()
@@ -773,11 +791,19 @@ class Handler(BaseHTTPRequestHandler):
                 gift=db.execute(f"SELECT * FROM {prefix}gifts WHERE day=? AND active=1",(day,)).fetchone()
                 if not gift: return self.json({"error":"Окошко скрыто"},404)
                 uid=user["id"]
+                choice = None
+                if not prefix and day == gift_choices.DAY:
+                    choice = data.get("choice")
+                    chosen = gift_choices.selection(db, uid)
+                    if chosen and choice != chosen["option_id"]:
+                        return self.json({"code":"already_chosen","error":"Подарок уже сохранён в коллекции."},409)
+                    if not isinstance(choice, str) or choice not in gift_choices.OPTIONS:
+                        return self.json({"error":"Выбери один подарок. Если нет вариантов, обнови календарь."},400)
                 if db.execute(f"SELECT 1 FROM {prefix}claims WHERE user_id=? AND day=?",(uid,day)).fetchone():
                     return self.json({"status":"approved"})
                 if gift["task_mode"]=="direct":
                     db.execute(f"UPDATE {prefix}submissions SET status='approved' WHERE user_id=? AND day=? AND status='pending'",(uid,day))
-                    grant_reward(db,uid,day,completed_task=False,prefix=prefix)
+                    grant_reward(db,uid,day,completed_task=False,prefix=prefix,choice=choice)
                     return self.json({"status":"approved"})
                 prior=db.execute(f"SELECT status FROM {prefix}submissions WHERE user_id=? AND day=?",(uid,day)).fetchone()
                 if prior and prior[0]=="pending": return self.json({"status":"pending"})
@@ -795,6 +821,8 @@ class Handler(BaseHTTPRequestHandler):
                 status=data.get("status")
                 if status not in ("approved","retry"): return self.json({"error":"Некорректное решение"},400)
                 uid,day=data.get("user_id"),data.get("day")
+                if not prefix and day == gift_choices.DAY:
+                    return self.json({"error":"В этом окошке участник сам выбирает подарок."},409)
                 self.audit_detail=f"Работа участника {uid}, день {day}: {status}"
                 changed=db.execute(f"UPDATE {prefix}submissions SET status=? WHERE user_id=? AND day=? AND status='pending' AND answer=?",
                                    (status,uid,day,data.get("answer"))).rowcount
@@ -825,6 +853,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit_detail=("Uteens · " if prefix else "")+f"День {day}"
                 if day<1:return self.json({"error":"Некорректный номер дня"},400)
                 mode=gift.get("task_mode","text")
+                if not prefix and day == gift_choices.DAY:
+                    if mode != "direct" or gift.get("action_url") or gift.get("document"):
+                        return self.json({"error":"У каждого подарка своя ссылка. Обновите редактор окошка."},400)
                 if mode not in ("direct","text","review") or ((not prefix or gift.get("active",True)) and ((mode!="direct" and not gift.get("body","").strip()) or not gift.get("reward","").strip() or (prefix and not gift.get("title","").strip()))):
                     return self.json({"error":"Укажите задание, режим проверки и подарок"},400)
                 if gift.get("action_url") and not valid_link(gift["action_url"]):

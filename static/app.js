@@ -167,7 +167,7 @@ function render(){
   $('#hero-label').textContent=featured?'ОКОШКО '+number(featured.day)+' / '+number(state.settings.campaign_days):'ТВОЙ АДВЕНТ';
   $('#hero-title').textContent=featured?.title||(next?'На сегодня всё':earned.length?'Твои открытия':teenCalendar?'Творческий адвент':'Адвент');
   $('#hero-info').textContent=featured?homeAnnouncement(featured):next?'Следующее окошко откроется '+dateFor(next.day)+'.':state.settings.welcome_text;
-  $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.task_mode==='direct'?'Получить подарок':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
+  $('#hero-action').textContent=featured?(featured.submission_status==='pending'?'Посмотреть статус':featured.submission_status==='retry'?'Доработать задание':featured.choices?'Выбрать подарок':featured.task_mode==='direct'?'Получить подарок':'Открыть задание')+' ↗':earned.length?'К подаркам ↗':'К календарю ↗';
   $('#hero-action').disabled=false;
   $('#hero-action').onclick=()=>featured?openGift(featured.day):navigate(earned.length?'collection':'calendar');
   $('.progress').hidden=teenCalendar&&!gifts.length;
@@ -219,6 +219,52 @@ function formatWindowText(value){
   if(paragraph.trim())paragraphs.push(paragraph.trim());
   return paragraphs.join('\n\n');
 }
+const choiceList = $('#gift-choices');
+let choiceDraft = null;
+
+function renderChoices(g) {
+  const choosing = !g.claimed && !!g.choices?.length;
+  choiceList.hidden = !choosing;
+  sheet.classList.toggle('choosing', choosing);
+  choiceList.replaceChildren();
+  if (!choosing) return;
+  const action = $('#gift-action');
+  const select = option => {
+    choiceDraft = option.id;
+    action.disabled = submitting;
+    action.textContent = option.id === 'lecture' ? 'Забрать лекцию' : 'Забрать гайд';
+    for (const row of choiceList.children) {
+      row.classList.toggle('picked', row.querySelector('input').checked);
+    }
+  };
+  action.disabled = true;
+  action.textContent = 'Сначала выбери подарок';
+  $('#claim-note').textContent = 'После получения изменить выбор нельзя.';
+  for (const option of g.choices) {
+    const card = element('div');
+    card.className = 'choice-card';
+    const label = element('label');
+    const radio = element('input');
+    radio.type = 'radio';
+    radio.name = 'gift-choice';
+    radio.value = option.id;
+    radio.checked = choiceDraft === option.id;
+    radio.onchange = () => select(option);
+    const art = element('img');
+    art.src = option.id === 'lecture' ? 'art/winter/cinema.webp' : 'art/winter/nib.webp';
+    art.alt = '';
+    label.append(art, element('small', option.kind), radio,
+      element('strong', keepTogether(option.title)), element('span', keepTogether(option.caption)));
+    const details = element('details');
+    details.append(element('summary', option.id === 'lecture' ? 'О лекции' : 'Что внутри'),
+      element('p', keepTogether(option.description)));
+    card.append(label, details);
+    choiceList.append(card);
+  }
+  const previous = g.choices.find(option => option.id === choiceDraft);
+  if (previous) select(previous);
+}
+
 function drawSheet(g){
   const direct=g.task_mode==='direct';
   const pending=!direct&&g.submission_status==='pending';
@@ -248,11 +294,12 @@ function drawSheet(g){
   }
   $('#gift-action').hidden=pending||(g.claimed&&!g.action_url);$('#gift-action').disabled=submitting;
   $('#gift-action').textContent=g.claimed?(g.action_label||'Открыть подарок'):direct?'Получить подарок':g.task_mode==='review'?'Отправить на проверку':'Отправить и получить подарок';
+  renderChoices(g);
   typesetLabels('#modal-category,#modal-topic,#response-label,#claim-note,#gift-action');
 }
 function openGift(day){
   const gift=getGift(day);if(!gift?.unlocked)return;
-  selectedDay=day;drawSheet(gift);$('#task-answer').value=drafts.get(day)||'';
+  choiceDraft=null;selectedDay=day;drawSheet(gift);$('#task-answer').value=drafts.get(day)||'';
   sheet.showModal();sheet.scrollTop=0;syncBack();
   api('event',{event:'gift_open',day}).catch(error=>{
     if(error.code==='window_closed')refresh();
@@ -267,13 +314,25 @@ sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
 sheet.onclose=()=>{selectedDay=null;syncBack()};
 $('#gift-action').onclick=async()=>{
   const g=getGift(selectedDay);if(!g||submitting)return;
-  if(g.claimed){if(g.action_url){api('event',{event:'cta_click',day:g.day}).catch(()=>{});if(tg?.openLink)tg.openLink(g.action_url);else window.open(g.action_url,'_blank','noopener')}return}
+  if(g.claimed){if(g.action_url){api('event',{event:'cta_click',day:g.day}).catch(()=>{});try{if(tg?.initData&&tg.openLink)tg.openLink(g.action_url);else window.open(g.action_url,'_blank','noopener')}catch{window.open(g.action_url,'_blank','noopener')}}return}
   const answer=$('#task-answer').value.trim();
   if(g.task_mode!=='direct'&&!answer){$('#claim-note').textContent='Добавь ответ, чтобы отправить задание.';$('#task-answer').focus();return}
-  submitting=true;$('#gift-action').disabled=true;
-  try{await api('tasks/submit',{day:g.day,answer});drafts.delete(g.day);await refresh()}
-  catch(error){$('#claim-note').textContent=error.message}
-  finally{submitting=false;$('#gift-action').disabled=false}
+  if(g.choices && !g.choices.some(option=>option.id===choiceDraft))return;
+  const payload=g.choices?{day:g.day,choice:choiceDraft}:{day:g.day,answer};
+  submitting=true;$('#gift-action').disabled=true;choiceList.disabled=true;
+  try{
+    await api('tasks/submit',payload);
+    drafts.delete(g.day);
+    await refresh();
+    if(selectedDay===g.day && g.choices)sheet.scrollTop=0;
+  }catch(error){
+    if(error.code==='already_chosen')await refresh();
+    if(selectedDay===g.day)$('#claim-note').textContent=error.message;
+  }finally{
+    submitting=false;
+    choiceList.disabled=false;
+    $('#gift-action').disabled=!choiceList.hidden&&!choiceList.querySelector('input:checked');
+  }
 };
 async function refresh(){
   const seq=++refreshId;

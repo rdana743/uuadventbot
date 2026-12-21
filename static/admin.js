@@ -121,6 +121,11 @@ $('#remove-document').onclick=()=>{
 };
 function editGift(day){let g=gifts.find(x=>x.day===day),f=$('#gift-form');if(!g)return;f.elements.day.value=g.day;$('#gift-day-title').textContent=`Окошко ${String(day).padStart(2,'0')}`;for(let n of ['title','host','category','teaser','body','reward','action_label','action_url','icon','task_mode','gift_dm'])f.elements[n].value=g[n]||'';removeDocument=false;$('#gift-document').value='';$('#gift-document').dataset.saved=g.document_name||'';showDocument(g.document_name);f.dataset.scope=giftScope;f.elements.active.checked=!!g.active;fillWindowEditors(g);selectIcon(g.icon_url||'');resetGiftCover(g);syncGiftMode();$$('.gift-pick').forEach(b=>b.classList.toggle('selected',+b.dataset.day===day))}
 const giftForm=$('#gift-form');
+const choiceReport=document.createElement('div');
+choiceReport.id='choice-report';
+choiceReport.className='wide';
+choiceReport.hidden=true;
+giftForm.elements.task_mode.closest('label').before(choiceReport);
 const fileInput=$('#gift-file');
 let imageChange, coverRevision=0;
 const iconLabels={
@@ -179,7 +184,27 @@ function resetGiftCover(g){
   $('#gift-feedback').textContent='';
   showCover(g.image_url);
 }
+function currentChoices(){
+  return gifts.find(g=>g.day===Number(giftForm.elements.day.value))?.choices;
+}
 function syncGiftMode(){
+  const options=currentChoices();
+  const panel=$('#choice-report');
+  panel.hidden=!options;
+  for(const field of ['task_mode','reward','action_label','action_url']){
+    giftForm.elements[field].closest('label').hidden=!!options;
+  }
+  $('#gift-document').closest('.wide').hidden=!!options;
+  if(options){
+    panel.innerHTML='<strong>Один подарок на выбор · без задания</strong>'+options.map(opt=>
+      `<p><a href="${escape(opt.action_url)}" target="_blank" rel="noopener noreferrer">${escape(opt.kind)} · ${escape(opt.title)} ↗</a><br>Получили: <b>${opt.count}</b></p>`
+    ).join('');
+  }
+  while(previewState.options.length>3)previewState.remove(3);
+  previewState.options[2].hidden=!!options;
+  previewState.options[2].disabled=!!options;
+  for(const opt of options||[])previewState.add(new Option('Получено · '+opt.kind,opt.id));
+  previewState.value='open';
   const required=giftForm.elements.task_mode.value!=='direct';
   updateWindowPreview();
   giftForm.elements.body.closest('label').hidden=!required;
@@ -353,10 +378,14 @@ function windowDraft(){
 function updateWindowPreview(){
   const gift=windowDraft();
   previewState.options[1].disabled=gift.task_mode!=='review';
-  if(previewState.selectedOptions[0].disabled)previewState.value='open';
+  if(previewState.selectedOptions[0]?.disabled)previewState.value='open';
+  const choices=currentChoices();
+  const selected=choices?.find(option=>option.id===previewState.value);
   previewFrame.contentWindow?.previewWindow?.({
     ...gift,day:Number(gift.day),school:gift.host,image_url:$('#gift-preview').getAttribute('src'),
-    claimed:previewState.value==='claimed',submission_status:previewState.value
+    claimed:!!selected||previewState.value==='claimed',submission_status:previewState.value,
+    choices, ...(selected?{teaser:'',category:selected.kind,reward:selected.title,
+      action_label:selected.action_label,action_url:selected.action_url}:{} )
   });
 }
 previewFrame.onload=previewState.onchange=updateWindowPreview;

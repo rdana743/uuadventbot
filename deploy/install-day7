@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Install just the day-seven change on the existing HUMA working tree.
+set -euo pipefail
+cd /opt/uuadventbot
+rev=$(git rev-parse --verify "${1:?Specify the day-seven commit}^{commit}")
+db=/var/lib/uuadventbot/advent.sqlite3
+base=http://127.0.0.1:8788/advent
+existing=(server.py onboarding.py static/admin.html static/admin.js static/index.html static/app.js static/mobile.css)
+files=("${existing[@]}" gift_choices.py)
+systemctl is-active --quiet uuadventbot
+test -s "$db" || { echo "STOP: база не найдена по адресу $db"; exit 1; }
+backup=$(mktemp -d /root/uu-day7.XXXXXXXX)
+echo "Резервная копия: $backup"
+patchfile="$backup/day7.patch"
+git diff --no-ext-diff --binary "$rev^" "$rev" -- "${files[@]}" > "$patchfile"
+test -s "$patchfile"
+if git apply --reverse --check "$patchfile" 2>/dev/null; then
+  echo 'Изменения уже есть в рабочей копии'
+else
+  git apply --check -C2 "$patchfile"
+  tar -czf "$backup/files.tgz" "${existing[@]}"
+  python3 - "$db" "$backup" <<'PY'
+from pathlib import Path
+import sqlite3, sys
+folder = Path(sys.argv[2])
+with sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True) as src, sqlite3.connect(folder/"before.sqlite3") as dest:
+    if not src.execute("SELECT 1 FROM gifts WHERE day=7").fetchone():
+        raise SystemExit("STOP: в этой базе нет окошка 7")
+    src.backup(dest)
+PY
+  mkdir "$backup/check"
+  tar -xzf "$backup/files.tgz" -C "$backup/check"
+  (
+    cd "$backup/check"
+    git apply -C2 "$patchfile"
+    python3 -m py_compile server.py onboarding.py gift_choices.py
+    python3 - <<'PY'
+import sqlite3, gift_choices
+with sqlite3.connect("../before.sqlite3") as db:
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("BEGIN")
+    gift_choices.install(db)
+    assert db.execute("SELECT active,task_mode FROM gifts WHERE day=7").fetchone()==(1,"direct")
+    db.rollback()
+PY
+  )
+  umask 022
+  git apply -C2 "$patchfile"
+  systemctl restart uuadventbot
+fi
+for attempt in {1..25}; do
+  if curl -fsS --max-time 3 "$base/api/health" > "$backup/health.json" 2>/dev/null &&
+     curl -fsS --max-time 3 "$base/" | grep 'id="gift-choices"' >/dev/null; then
+    python3 - "$db" <<'PY'
+import sqlite3, sys
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+with sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True) as db:
+    row=db.execute("SELECT title FROM gifts WHERE day=7 AND active=1 AND task_mode='direct'").fetchone()
+    db.execute("SELECT 1 FROM gift_selections LIMIT 1")
+    if not row: raise SystemExit("Проверьте статус окошка 7 в админке")
+    start=date.fromisoformat(db.execute("SELECT value FROM settings WHERE key='campaign_start'").fetchone()[0])
+    print("OK: окошко 7 —", row[0], "· 2 подарка на выбор")
+    print("Дата окошка по Москве:", start+timedelta(days=6), "Сегодня:", datetime.now(ZoneInfo("Europe/Moscow")).date())
+PY
+    exit 0
+  fi
+  sleep 1
+done
+echo "Не удалось подтвердить запуск. Сохранены файлы и база: $backup" >&2
+exit 1
