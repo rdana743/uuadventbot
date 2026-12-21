@@ -5,15 +5,15 @@ let state, page='today', selectedDay, featured, refreshId=0, submitting=false;
 const sheet=$('#sheet');
 const teenCalendar=new URLSearchParams(location.search).get('branch')==='uteens';
 const switchCalendar=$('#calendar-switch');
-// The switch link is the only UI entry marked this way. Consume the marker
-// once so foreground refreshes and reloads aren't attributed to the button.
+// Keep the marker through failed requests and reloads until /me succeeds.
 let switchedFromMain=teenCalendar && new URLSearchParams(location.search).get('via')==='main';
 if(!teenCalendar) switchCalendar.addEventListener('click',()=>{
   const target=new URL(switchCalendar.href);
   target.searchParams.set('via','main');
   switchCalendar.href=target.href;
 });
-if(switchedFromMain){
+function confirmCalendarSwitch(){
+  switchedFromMain=false;
   const clean=new URL(location.href);
   clean.searchParams.delete('via');
   try{history.replaceState(history.state,'',clean)}catch{/* Embedded browser without History API */}
@@ -57,12 +57,21 @@ const status=g=>g.claimed?'Получено':g.submission_status==='pending'?'Н
 const actionable=g=>g.unlocked&&!g.claimed&&g.submission_status!=='pending';
 tg?.ready();tg?.expand();
 if(tg?.isVersionAtLeast?.('6.1')){tg.setHeaderColor(teenCalendar?'#1e1e1e':'#090618');tg.setBackgroundColor(teenCalendar?'#f4f4f4':'#080618')}
-async function api(path,body){
-  const url=new URL('api/'+path,document.baseURI);if(teenCalendar)url.searchParams.set('branch','uteens');
-  if(path==='me' && switchedFromMain){
-    url.searchParams.set('via','main');
-    switchedFromMain=false;
+let switchRequest;
+function api(path,body){
+  if(path!=='me'||!switchedFromMain)return requestApi(path,body);
+  // The foreground and retry handlers can fire together.
+  if(!switchRequest){
+    switchRequest=requestApi(path,body,true).then(data=>{
+      confirmCalendarSwitch();
+      return data;
+    }).finally(()=>{switchRequest=null});
   }
+  return switchRequest;
+}
+async function requestApi(path,body,viaMain=false){
+  const url=new URL('api/'+path,document.baseURI);if(teenCalendar)url.searchParams.set('branch','uteens');
+  if(viaMain)url.searchParams.set('via','main');
   const res=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''},...(body?{body:JSON.stringify(body)}:{})});
   const data=await res.json();
   if(!res.ok)throw Object.assign(Error(data.error||'Не удалось загрузить календарь'),{code:data.code});

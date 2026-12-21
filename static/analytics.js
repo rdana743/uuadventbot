@@ -170,10 +170,15 @@ async function loadTeenReport(page=1) {
 
 function renderTeenReport(data){
   const t=data.totals;
+  $('#ut-path-summary').hidden=!t.visitors;
+  if(t.visitors){
+    const share=(t.prior/t.visitors).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:1});
+    $('#ut-prior-count').textContent=`Ранее открывали основной адвент — ${t.prior} из ${t.visitors} посетителей Uteens (${share}).`;
+  }
   const cards=[
     ['Открыли Uteens',t.visitors,'уникальных посетителей'],
     ['Из других школ',t.other_schools,'по первому входу в бот'],
-    ['По кнопке',t.switched,'из основного адвента'],
+    ['По кнопке',t.switched,'из основного в Uteens'],
     ['Вернулись',t.returned,'в другой день'],
     ['Открыли окошко',t.opened,'хотя бы одно'],
     ['Забрали подарок',t.claimed, t.visitors ? percent(t.claimed,t.visitors)+' посетителей' : 'нет посетителей']
