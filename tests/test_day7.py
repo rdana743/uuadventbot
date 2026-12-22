@@ -102,6 +102,29 @@ class DaySeven(unittest.TestCase):
             self.assertIn(gift_choices.OPTIONS[picked]["action_url"], messages[0][0])
             self.assertNotIn('example.org', messages[0][0])
 
+    def test_lecture_url_upgrade(self):
+        old = "https://disk.yandex.ru/i/TibAubs8H-kTQw"
+        new = "https://youtu.be/J1l4Fk-x7x8"
+        with patch.dict(gift_choices.OPTIONS["lecture"], action_url=old):
+            self.assertEqual(self.claim("lecture", 1), 200)
+            self.assertEqual(self.claim("lecture", 2), 200)
+        self.assertEqual(self.claim("guide", 3), 200)
+        with server.connect() as db:
+            db.execute("""UPDATE funnel_notices SET status='sent' WHERE kind='gift:7'
+                          AND uid=(SELECT id FROM users WHERE telegram_id='2')""")
+        server.init_db()
+        server.init_db()
+        self.assertEqual(self.claim("lecture", 4), 200)
+        for user in (1, 2, 4):
+            self.assertEqual(self.gift(user)["action_url"], new)
+        self.assertEqual(self.gift(3)["action_url"], "https://disk.360.yandex.ru/d/r-EmIiw_0lT2zQ")
+        with server.connect() as db:
+            messages = dict(db.execute("""SELECT u.telegram_id,n.body FROM funnel_notices n
+                                         JOIN users u ON u.id=n.uid WHERE n.kind='gift:7'"""))
+        self.assertIn(new, messages["1"])
+        self.assertIn(old, messages["2"])
+        self.assertIn(new, messages["4"])
+
     def test_preserve_previous_gift_and_other_branch(self):
         self.assertEqual(self.gift(10)["action_url"], "https://example.org/old")
         self.assertEqual(self.claim("guide", 10), 409)

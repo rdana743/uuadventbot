@@ -7,7 +7,7 @@ OPTIONS = {
         "caption": "Мила Ивенсен, Британка",
         "description": "Как работать с заказчиками, управлять проектами и продвигать себя, сохраняя творческую свободу. Мила Ивенсен руководит направлением пространственного и промышленного дизайна в Британке и курирует программу «Дизайн интерьера. Повышение квалификации».",
         "action_label": "Смотреть лекцию",
-        "action_url": "https://disk.yandex.ru/i/TibAubs8H-kTQw",
+        "action_url": "https://youtu.be/J1l4Fk-x7x8",
     },
     "guide": {
         "kind": "Гайд · PDF",
@@ -21,8 +21,15 @@ OPTIONS = {
 
 
 def install(db):
-    # Run once, in the same transaction as the initial gift inserts.
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gift_selections'").fetchone():
+        # Existing claims and queued Telegram messages store a snapshot of the URL.
+        old = "https://disk.yandex.ru/i/TibAubs8H-kTQw"
+        new = OPTIONS["lecture"]["action_url"]
+        db.execute("""UPDATE gift_selections SET action_url=?
+                      WHERE day=? AND option_id='lecture' AND action_url=?""", (new, DAY, old))
+        db.execute("""UPDATE funnel_notices SET body=replace(body,?,?)
+                      WHERE kind=? AND status='queued' AND instr(body,?)>0""",
+                   (old, new, f"gift:{DAY}", old))
         return
     db.execute("""CREATE TABLE gift_selections (
         user_id INTEGER NOT NULL, day INTEGER NOT NULL, option_id TEXT NOT NULL,
