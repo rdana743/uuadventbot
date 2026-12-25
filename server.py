@@ -9,6 +9,7 @@ import onboarding
 import gift_choices
 import mailing_content
 import admin_access
+import audience
 import base64
 import hashlib
 import hmac
@@ -561,7 +562,7 @@ def prepare_wish(user_id,style):
 class Handler(BaseHTTPRequestHandler):
     server_version = "AdventMiniApp/1.0"
     def log_message(self, fmt, *args): print(f"[{self.log_date_time_string()}] {fmt % args}")
-    def json(self, data, status=200):
+    def audit(self, status):
         if getattr(self,"actor",None) and hasattr(self,"audit_db"):
             db=self.audit_db
             if status>=400: db.rollback()
@@ -569,6 +570,8 @@ class Handler(BaseHTTPRequestHandler):
                        (iso_now(),self.actor["name"],self.command,self.route_path().rsplit("/",1)[-1],
                         getattr(self,"audit_detail",""),status))
             db.commit()
+    def json(self, data, status=200):
+        self.audit(status)
         raw=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8"); self.send_header("Content-Length",str(len(raw))); self.send_header("Cache-Control","no-store"); self.send_header("Access-Control-Allow-Origin","*"); self.send_header("Access-Control-Allow-Headers","Content-Type, X-Admin-Key, X-Telegram-Init-Data"); self.send_header("Access-Control-Allow-Methods","GET, POST, PUT, OPTIONS"); self.end_headers(); self.wfile.write(raw)
     def body(self):
         size=int(self.headers.get("Content-Length","0")); return json.loads(self.rfile.read(size) or b"{}")
@@ -598,8 +601,44 @@ class Handler(BaseHTTPRequestHandler):
             return create_or_touch_user(db,{"id":900000001,"first_name":"Гость","username":"demo_user","language_code":"ru"},"demo")[0]
         return None
     def do_OPTIONS(self): self.json({"ok":True})
+    def audience_request(self, data, *, export=False):
+        # Use a separate read snapshot. Neither compression nor the download
+        # should hold the global bot lock or a SQLite read transaction.
+        with connect() as db:
+            if not self.admin(db):
+                return self.json({"error":"Войдите в панель"}, 401)
+            if not isinstance(data, dict):
+                return self.json({"error":"Проверьте параметры запроса"}, 400)
+            fmt = data.get("format")
+            if export and (not isinstance(fmt, str) or fmt not in audience.MIME_TYPES):
+                return self.json({"error":"Выберите Excel или CSV"}, 400)
+            try:
+                db.execute("BEGIN")
+                rows, total = audience.select_users(db, data.get("search", ""), export=export)
+                db.commit()
+                if not export:
+                    return self.json({"users":[dict(row) for row in rows], "total":total})
+                if not total:
+                    return self.json({"error":"Нет участников для выгрузки"}, 400)
+                raw = audience.xlsx_file(rows) if fmt == "xlsx" else audience.csv_file(rows)
+            except ValueError as exc:
+                return self.json({"error":str(exc)}, 400)
+            self.audit_detail = f"{fmt.upper()} · {total} строк"
+            self.audit(200)
+        name = f"uu-audience-{now_msk():%Y-%m-%d_%H-%M-%S}.{fmt}"
+        self.send_response(200)
+        self.send_header("Content-Type", audience.MIME_TYPES[fmt])
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self):
         path=self.route_path()
+        if path=="/api/admin/users":
+            return self.audience_request({})
         prefix=self.calendar_prefix()
         with DB_LOCK, connect() as db:
             if path.startswith("/api/admin/"):
@@ -675,9 +714,6 @@ class Handler(BaseHTTPRequestHandler):
                 daily=[dict(r) for r in db.execute("SELECT substr(first_seen,1,10) AS day,COUNT(*) AS users FROM users GROUP BY day ORDER BY day DESC LIMIT 14")]
                 giftstats=[dict(r) for r in db.execute("SELECT g.day,g.title,COUNT(DISTINCT CASE WHEN e.event='gift_open' THEN e.user_id END) AS opens,COUNT(DISTINCT c.user_id) AS claims FROM gifts g LEFT JOIN events e ON e.day=g.day LEFT JOIN claims c ON c.day=g.day GROUP BY g.day ORDER BY g.day")]
                 return self.json({"users":user_count,"events":events,"funnel":funnel,"utms":utms,"daily":list(reversed(daily)),"giftstats":giftstats,"telegram_configured":bool(BOT_TOKEN),"campaigns":[dict(r) for r in db.execute("SELECT * FROM campaigns WHERE status='scheduled' OR id IN (SELECT id FROM campaigns ORDER BY id DESC LIMIT 8) ORDER BY id DESC")]})
-            if path=="/api/admin/users":
-                rows=[dict(r) for r in db.execute("SELECT u.id,telegram_id,first_name,username,started_on,first_seen,last_seen,source,medium,campaign,content,term,start_param,p.phone,p.agreed FROM users u LEFT JOIN funnel_people p ON p.uid=u.id ORDER BY u.id DESC LIMIT 1000")]
-                return self.json({"users":rows})
             if path=="/api/admin/gifts":
                 items = [dict(r) for r in db.execute(f"SELECT g.*,COALESCE(h.name,'') AS host,d.name AS document_name FROM {prefix}gifts g LEFT JOIN {prefix}funnel_hosts h ON h.day=g.day LEFT JOIN window_documents w ON w.branch=? AND w.day=g.day LEFT JOIN gift_documents d ON d.id=w.document ORDER BY g.day",(prefix,))]
                 if not prefix:
@@ -747,6 +783,8 @@ class Handler(BaseHTTPRequestHandler):
                     markup={"keyboard":[[button]],"resize_keyboard":True,"one_time_keyboard":True}
             return self.json({"method":"sendMessage","chat_id":chat["id"],"text":step["text"],"reply_markup":markup})
         data=self.body()
+        if path in ("/api/admin/users", "/api/admin/users-export"):
+            return self.audience_request(data, export=path.endswith("-export"))
         if path=="/api/wishlist/invite":
             auth=validate_init_data(self.headers.get("X-Telegram-Init-Data",""))
             if not auth: return self.json({"error":"Открой адвент в Telegram"},401)

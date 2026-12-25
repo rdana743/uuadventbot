@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let key=sessionStorage.getItem('panel-session')||'',summary=null,gifts=[],cfg={};
 const toast=m=>{let e=$('#admin-toast');e.textContent=m;e.classList.add('show');clearTimeout(window.at);window.at=setTimeout(()=>e.classList.remove('show'),2800)};
-async function api(path, method='GET', data) {
+async function api(path, method='GET', data, download=false) {
   const url = new URL(path.replace(/^\//,''), document.baseURI);
   const options = {
     method,
@@ -19,6 +19,7 @@ async function api(path, method='GET', data) {
         location.reload();
       }
       if (attempt<attempts && [502,503,504].includes(response.status)) continue;
+      if (download && response.ok) return response;
       const result = await response.json();
       if (!response.ok) throw Error(result.error||'Ошибка запроса');
       return result;
@@ -260,9 +261,86 @@ giftForm.onsubmit=async event=>{
   }catch(error){$('#gift-feedback').textContent=error.message;toast(error.message)}
   finally{save.disabled=false}
 };
-async function loadUsers(){try{let d=await api('/api/admin/users');window.userRows=d.users;renderUsers()}catch(e){toast(e.message)}}
-function renderUsers(){let q=$('#quick-search').value.trim().toLowerCase(),rows=(window.userRows||[]).filter(u=>[u.first_name,u.username,u.telegram_id,u.phone,u.source,u.campaign].join(' ').toLowerCase().includes(q));$('#users-table').innerHTML=rows.length?rows.map(u=>`<tr><td>${escape(u.first_name||'Пользователь')}<small>${u.username?'@'+escape(u.username):'#'+u.telegram_id}</small></td><td>${escape(u.phone||"—")}</td><td>${u.agreed?new Date(u.agreed).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):"—"}</td><td>${u.started_on}</td><td>${escape((u.last_seen||'').replace('T',' ').slice(0,16))}</td><td>${escape(u.source||'—')}</td><td>${escape(u.campaign||'—')}</td></tr>`).join(''):'<tr><td colspan="7">Пользователи не найдены</td></tr>'}
-$('#quick-search').addEventListener('input',()=>{if(!$('#tab-audience').classList.contains('hidden'))renderUsers()});
+const userSearch=$('#quick-search'), userCount=$('#users-count');
+const exportUsers=$('#export-users'), exportFormats=$('#export-formats');
+let searchTimer, searchVersion=0, matchedUsers=0, exporting=false;
+
+function toggleFormats(open){
+  exportFormats.hidden=!open;
+  exportUsers.setAttribute('aria-expanded',String(open));
+}
+function updateExportButton(){
+  exportUsers.disabled=exporting || !matchedUsers;
+  exportUsers.querySelector('span').textContent=exporting?'Подготовка…':'Выгрузить';
+}
+function loadUsers(delay=0){
+  clearTimeout(searchTimer);
+  const version=++searchVersion, search=userSearch.value.trim();
+  matchedUsers=0;
+  toggleFormats(false);
+  updateExportButton();
+  userCount.textContent=search?'Поиск…':'Загружаем аудиторию…';
+  $('#users-table').replaceChildren();
+  searchTimer=setTimeout(()=>fetchUsers(version,search),delay);
+}
+async function fetchUsers(version,search){
+  try{
+    // Keep names and phone numbers out of URLs and access logs.
+    const result=search?await api('/api/admin/users','POST',{search}):await api('/api/admin/users');
+    if(version!==searchVersion)return;
+    const rows=result.users;
+    matchedUsers=result.total;
+    const count=matchedUsers.toLocaleString('ru-RU');
+    userCount.textContent=(search?'Найдено: ':'Всего участников: ')+count+
+      (rows.length<matchedUsers?' · Показано: '+rows.length.toLocaleString('ru-RU')+'. В файл попадут все '+count+'.':'');
+    renderUsers(rows);
+    updateExportButton();
+  }catch(error){
+    if(version!==searchVersion)return;
+    userCount.textContent='Не удалось загрузить аудиторию. '+error.message;
+  }
+}
+function renderUsers(rows){
+  const date=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'medium'});
+  const stamp=value=>value && Number.isFinite(Date.parse(value))?date.format(new Date(value)):'—';
+  $('#users-table').innerHTML=rows.length?rows.map(u=>`
+    <tr><td>${escape(u.first_name||'Пользователь')}<small>${u.username?'@'+escape(u.username):'#'+escape(u.telegram_id)}</small></td>
+    <td>${escape(u.phone||'—')}</td><td>${stamp(u.agreed)}</td><td>${stamp(u.first_seen)}</td>
+    <td>${stamp(u.last_seen)}</td><td>${escape(u.source||'—')}</td><td>${escape(u.campaign||'—')}</td></tr>`).join('')
+    :'<tr><td colspan="7">Пользователи не найдены</td></tr>';
+}
+userSearch.addEventListener('input',()=>loadUsers(250));
+exportUsers.onclick=()=>toggleFormats(exportFormats.hidden);
+for(const name of ['click','focusin'])document.addEventListener(name,event=>{
+  if(!exportFormats.hidden && !event.target.closest('.audience-export'))toggleFormats(false);
+});
+$('.audience-export').addEventListener('keydown',event=>{
+  if(event.key==='Escape'){toggleFormats(false);exportUsers.focus()}
+});
+for(const button of exportFormats.querySelectorAll('button')){
+  button.onclick=async()=>{
+    if(exporting || !matchedUsers)return;
+    const format=button.dataset.format, search=userSearch.value.trim();
+    toggleFormats(false);
+    exporting=true;
+    updateExportButton();
+    try{
+      const response=await api('/api/admin/users-export','POST',{format,search},true);
+      const blob=await response.blob();
+      if(!blob.size || !blob.type.startsWith(format==='csv'?'text/csv':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')){
+        throw Error('Сервер не вернул файл');
+      }
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);
+      link.download=response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'uu-audience.'+format;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    }catch(error){toast('Не удалось выгрузить аудиторию. '+error.message)}
+    finally{exporting=false;updateExportButton()}
+  };
+}
 let loadingSettings = false;
 async function loadSettings() {
   if (loadingSettings) return;
@@ -608,7 +686,7 @@ $('#copy-school-link').addEventListener('click', async () => {
 
 const auditNames={
   login:'Вход',logout:'Выход',session:'Открытие панели',summary:'Обзор',analytics:'Аналитика','uteens-analytics':'Аналитика Uteens',
-  submissions:'Очередь работ','mailing-sources':'Источники рассылок',users:'Аудитория',
+  submissions:'Очередь работ','mailing-sources':'Источники рассылок',users:'Аудитория','users-export':'Выгрузка аудитории',
   funnel:'Воронка участника',gifts:'Окошки','teen-day':'Новое окошко Uteens',flow:'Сценарий бота',settings:'Настройки',review:'Проверка работы',
   broadcast:'Рассылка','broadcast-preview':'Расчёт аудитории',accounts:'Аккаунты',audit:'Журнал',
   navigation:'Переход в раздел',copy:'Копирование школьной ссылки'

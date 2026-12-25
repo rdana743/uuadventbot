@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#191a1b"><title>Адвент · HUMA</title>
-<link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="studio.css?v=uteens-report-1"></head>
+<link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="studio.css?v=audience-export-1"></head>
 <body><main class="admin-shell">
 <section id="login-view" class="login-card"><div class="login-art"><div class="partner-logos"><img class="agency-logo" src="art/huma-logo.webp" alt="HUMA"><span aria-hidden="true">×</span><img class="university-logo" src="art/uu-logo-white.png" alt="Universal University"></div><img src="art/01.webp" alt=""></div>
 <div class="login-body"><span class="section-overline">HUMA / АДВЕНТ</span><h1>Вход в панель</h1>
@@ -126,7 +126,34 @@
   </select>
   <iframe id="window-frame" title="Предпросмотр окошка"></iframe>
 </aside></div></section>
-<section id="tab-reviews" class="tab-panel hidden"><div class="section-title"><h2>Проверка работ</h2></div><article class="panel"><h3>Ожидают решения</h3><button type="button" id="reload-reviews">Обновить</button><label>Календарь<select id="review-branch"><option value="">Основной адвент</option><option value="?branch=uteens">Uteens</option></select></label><div id="reviews"></div></article></section><section id="tab-audience" class="tab-panel hidden"><div class="section-title"><div><span class="section-overline">ПОЛЬЗОВАТЕЛИ БОТА</span><h2>Аудитория</h2></div><p>Последние 1 000 профилей, метки источников и дата первого входа.</p></div><div class="panel"><label class="audience-search">Поиск участников<input type="search" id="quick-search" placeholder="Имя, телефон, Telegram ID или источник"></label><div class="table-scroll"><table><thead><tr><th>ИМЯ / TELEGRAM</th><th>ТЕЛЕФОН</th><th>СОГЛАСИЕ · МСК</th><th>ПЕРВЫЙ ВХОД</th><th>ПОСЛЕДНИЙ ВХОД</th><th>ИСТОЧНИК</th><th>КАМПАНИЯ</th></tr></thead><tbody id="users-table"></tbody></table></div></div></section>
+<section id="tab-reviews" class="tab-panel hidden"><div class="section-title"><h2>Проверка работ</h2></div><article class="panel"><h3>Ожидают решения</h3><button type="button" id="reload-reviews">Обновить</button><label>Календарь<select id="review-branch"><option value="">Основной адвент</option><option value="?branch=uteens">Uteens</option></select></label><div id="reviews"></div></article></section>
+<section id="tab-audience" class="tab-panel hidden">
+  <div class="section-title">
+    <div><span class="section-overline">ПОЛЬЗОВАТЕЛИ БОТА</span><h2>Аудитория</h2></div>
+  </div>
+  <div class="panel">
+    <div class="audience-tools">
+      <label class="audience-search">Поиск участников
+        <input type="search" id="quick-search" maxlength="100" placeholder="Имя, телефон, Telegram или метка">
+      </label>
+      <div class="audience-export">
+        <button id="export-users" type="button" aria-expanded="false" aria-controls="export-formats" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          <span>Выгрузить</span>
+        </button>
+        <div id="export-formats" role="group" aria-label="Формат выгрузки" hidden>
+          <button type="button" data-format="xlsx">Excel <small>.xlsx</small></button>
+          <button type="button" data-format="csv">CSV <small>.csv</small></button>
+        </div>
+      </div>
+    </div>
+    <p id="users-count" role="status"></p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>ИМЯ / TELEGRAM</th><th>ТЕЛЕФОН</th><th>СОГЛАСИЕ · МСК</th><th>ПЕРВЫЙ ВХОД · МСК</th><th>ПОСЛЕДНИЙ ВХОД · МСК</th><th>ИСТОЧНИК</th><th>КАМПАНИЯ</th></tr></thead>
+      <tbody id="users-table"></tbody>
+    </table></div>
+  </div>
+</section>
 <section id="tab-mailings" class="tab-panel hidden"><div class="section-title"><div><span class="section-overline">ВОЗВРАТ АУДИТОРИИ</span><h2>Рассылка</h2></div><p>Сообщение отправляется подписчикам через Telegram Bot API. Проверьте текст и сегмент перед отправкой.</p></div><div class="mailing-layout"><form id="mailing-form" class="panel"><label>Название кампании<input name="title" placeholder="Напоминание о новом подарке"></label><label>Аудитория<select name="audience"><option value="all">Все пользователи</option><option value="active">Активные за 7 дней</option><option value="claimed">Забравшие подарок</option><option value="not_claimed">Не забравшие подарки</option></select></label><div class="form-grid"><label>Образовательный трек<select name="track"><option value="">Все треки</option></select></label><label>Интерес участника<select name="direction"><option value="">Все направления</option></select></label></div><fieldset id="source-picker"><legend>Источник первого входа</legend><label class="check-label"><input type="checkbox" id="all-sources" checked> Все источники</label><div id="source-options"></div></fieldset><p id="audience-size" aria-live="polite"></p><div><label id="message-label">Текст сообщения</label><div class="mail-tools" aria-label="Форматирование">
 <button type="button" data-format="bold" aria-label="Полужирный"><b>Ж</b></button>
 <button type="button" data-format="italic" aria-label="Курсив"><i>К</i></button>
@@ -144,4 +171,4 @@
 <label class="check-label"><input type="checkbox" name="enabled"> Включить эту воронку вместо обычного сценария /start</label>
 <button class="primary-button">Сохранить воронку</button></form>
 <h2>Сценарий после /start</h2><p>Первое сообщение встречает пользователя. Каждая кнопка ведёт к следующему сообщению, последняя открывает календарь. Изменения действуют со следующего /start.</p><form id="flow-form" class="panel"><div id="flow-steps"></div><button type="button" id="flow-add">Добавить шаг</button><button class="primary-button">Сохранить сценарий</button></form></section><section id="tab-settings" class="tab-panel hidden"><div class="section-title"><div><span class="section-overline">ПАРАМЕТРЫ КАМПАНИИ</span><h2>Настройки</h2></div></div><form id="settings-form" class="panel settings-form"><label>Дата старта<input name="campaign_start" type="date" required></label><label>Количество окошек<input name="campaign_days" type="number" min="1" max="31" required></label><label>Название проекта<input name="brand"></label><label class="wide">Заголовок на первом экране<input name="welcome_title"></label><label class="wide">Короткое описание<textarea name="welcome_text" rows="3"></textarea></label><button class="primary-button">Сохранить настройки ↗</button></form><div class="panel logic-note"><span class="section-overline">КАК РАБОТАЕТ ДОСТУП</span><p>Расписание общее для всех. В 00:00 по Москве открывается новое окошко. Если участник открыл его в этот день, он может забрать подарок позже. Пропущенные окошки закрываются навсегда. В каждом календаре открытия учитываются отдельно.</p></div></section>
-</div></div><div role="status" id="admin-toast" class="toast"></div></main><script src="formatted-text.js"></script><script src="admin.js?v=uteens-report-1"></script><script src="journey.js"></script><script src="analytics.js?v=uteens-report-2"></script></body></html>
+</div></div><div role="status" id="admin-toast" class="toast"></div></main><script src="formatted-text.js"></script><script src="admin.js?v=audience-export-1"></script><script src="journey.js"></script><script src="analytics.js?v=uteens-report-2"></script></body></html>
